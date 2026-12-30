@@ -152,11 +152,15 @@
         </div>
         <div class="join-photo">
           <img id="j-photo-img" alt="صورتك" hidden>
-          <span id="j-photo-hint">صورتك — من الكاميرا</span>
+          <span id="j-photo-hint">صورتك — صوّر نفسك أو اختار من صورك</span>
         </div>
-        <button class="big" type="button" id="j-cam">صوّر نفسك</button>
+        <div class="join-shots">
+          <button class="big" type="button" id="j-cam">صوّر نفسك</button>
+          <button class="big" type="button" id="j-gal">اختار من صورك</button>
+        </div>
         <button class="big big--in" type="button" id="j-send">ابعت للمسؤول</button>
         <input type="file" id="j-file" accept="image/*" capture="user" hidden>
+        <input type="file" id="j-gal-file" accept="image/*" hidden>
         <p class="msg" id="j-msg" role="status" aria-live="polite"></p>
       </div>
     </section>
@@ -368,6 +372,6 @@
   <div class="wrap"><div class="note"><h2>الصفحة تحتاج JavaScript</h2><p>فعّل JavaScript في المتصفح عشان تقدر تسجل حضورك.</p></div></div>
 </noscript>
 
-<script src="app.js?v=8" defer></script>
+<script src="app.js?v=10" defer></script>
 </body>
 </html>

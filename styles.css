@@ -1121,3 +1121,8 @@ main { flex: 1 0 auto; padding: 26px 0 10px; }
   .tile-img { width: 74px; height: 74px; font-size: 24px; }
   .tile-name { font-size: 13.5px; }
 }
+
+/* self-registration: camera + gallery side by side */
+.join-shots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.join-shots .big { margin: 0; }
+@media (max-width: 380px) { .join-shots { grid-template-columns: 1fr; } }
