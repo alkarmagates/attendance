@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ALKARMA GATES SECURITY — حضور الأمن</title>
+<meta name="description" content="تسجيل حضور وانصراف أمن كومباوند Alkarma Gates: كل فرد يختار اسمه، يضغط حضور أو انصراف، والتطبيق ياخد صورة له في اللحظة ويسجل مكانه.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0a1018">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="حضور الأمن">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ALKARMA GATES SECURITY — حضور الأمن">
+<meta property="og:locale" content="ar_EG">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="favicon.svg">
+<link rel="stylesheet" href="styles-v23.css?v=23">
+<script>try{var t=localStorage.getItem('att-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body>
+<a class="skip-link" href="#main">تخطَّ إلى المحتوى</a>
+
+<header class="site-head">
+  <figure class="hero hero--logo" id="hero">
+    <img id="hero-img" src="logo-full.png" alt="شعار أمن الكارما جيتس">
+  </figure>
+  <div class="wrap head-inner">
+    <div class="brand">
+      <span class="logo-mark">
+        <img src="logo-mark.png" alt="شعار أمن الكارما جيتس">
+      </span>
+      <div class="brand-text">
+        <h1 class="brand-name">ALKARMA GATES</h1>
+        <p class="brand-sub">SECURITY</p>
+      </div>
+    </div>
+    <p class="head-clock" id="head-clock" aria-live="off"></p>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+
+    <!-- ============================================ 1. اختيار الاسم -->
+    <section class="screen" id="screen-list">
+      <div class="screen-head">
+        <h2 class="screen-title">سجّل حضورك</h2>
+        <p class="screen-sub">دوس على صورتك، وبعدها اضغط <b>حضور</b> لما توصل و<b>انصراف</b> لما تمشي.</p>
+      </div>
+
+      <div class="tile-grid" id="guard-grid" role="group" aria-label="الحراس"></div>
+      <p class="msg" id="list-msg" role="status" aria-live="polite"></p>
+      <p class="join-line">أول مرة هنا؟ <button class="linklike" type="button" id="join-cta">سجّل نفسك</button></p>
+    </section>
+
+    <!-- ============================================ 2. حضور / انصراف -->
+    <section class="screen" id="screen-action" hidden>
+      <button class="back" type="button" id="back-list">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        <span>رجوع للقائمة</span>
+      </button>
+
+      <div class="guard-card">
+        <p class="guard-eyebrow">انت اخترت</p>
+        <p class="guard-name" id="g-name"></p>
+        <p class="guard-state" id="g-state"></p>
+        <p class="guard-shift" id="g-shift"></p>
+      </div>
+
+      <div class="actions">
+        <button class="big big--in" type="button" id="btn-in">
+          <span class="big-label">حضور</span>
+          <span class="big-hint">وصلت البوابة</span>
+        </button>
+        <button class="big big--out" type="button" id="btn-out">
+          <span class="big-label">انصراف</span>
+          <span class="big-hint">ماشي دلوقتي</span>
+        </button>
+      </div>
+      <p class="join-line">عندك ظرف؟ <button class="linklike" type="button" id="req-open">اطلب إذن تأخير أو إجازة</button></p>
+      <p class="msg" id="action-msg" role="status" aria-live="polite"></p>
+    </section>
+
+    <!-- ============================================ 2b. طلب إذن / إجازة -->
+    <section class="screen screen--narrow" id="screen-req" hidden>
+      <button class="back" type="button" id="req-back">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        <span>رجوع</span>
+      </button>
+      <div class="screen-head">
+        <h2 class="screen-title">طلب إذن</h2>
+        <p class="screen-sub" id="req-who"></p>
+      </div>
+      <div class="login-card">
+        <div class="field">
+          <span class="field-label">نوع الطلب</span>
+          <div class="shift-pick" id="req-kind">
+            <button class="shift-opt is-on" type="button" data-kind="late">إذن تأخير عن الشيفت</button>
+            <button class="shift-opt" type="button" data-kind="leave">إجازة رسمية</button>
+          </div>
+        </div>
+        <div id="req-late">
+          <label class="field">
+            <span class="field-label">اليوم</span>
+            <input id="req-day" type="date" dir="ltr">
+          </label>
+          <label class="field">
+            <span class="field-label">هتتأخر قد إيه؟</span>
+            <select id="req-min">
+              <option value="15">ربع ساعة</option>
+              <option value="30" selected>نص ساعة</option>
+              <option value="45">45 دقيقة</option>
+              <option value="60">ساعة</option>
+              <option value="90">ساعة ونص</option>
+              <option value="120">ساعتين</option>
+            </select>
+          </label>
+        </div>
+        <div id="req-leave" hidden>
+          <label class="field">
+            <span class="field-label">من يوم</span>
+            <input id="req-from" type="date" dir="ltr">
+          </label>
+          <label class="field">
+            <span class="field-label">لحد يوم</span>
+            <input id="req-to" type="date" dir="ltr">
+          </label>
+        </div>
+        <div class="field">
+          <span class="field-label">السبب</span>
+          <div class="shift-pick" id="req-why">
+            <button class="shift-opt" type="button" data-why="مشكلة مواصلات">مشكلة مواصلات</button>
+            <button class="shift-opt" type="button" data-why="ظرف عائلي">ظرف عائلي</button>
+            <button class="shift-opt" type="button" data-why="تعب">تعب</button>
+            <button class="shift-opt" type="button" data-why="مشوار مهم">مشوار مهم</button>
+          </div>
+        </div>
+        <label class="field">
+          <span class="field-label">كلام زيادة (اختياري)</span>
+          <input id="req-note" type="text" maxlength="120" placeholder="لو تحب توضح">
+        </label>
+        <button class="big big--in" type="button" id="req-send">ابعت الطلب للمشرف العام</button>
+        <p class="msg" id="req-msg" role="status" aria-live="polite"></p>
+        <div id="req-mine"></div>
+      </div>
+    </section>
+
+    <!-- ============================================ 3. الكاميرا -->
+    <section class="screen" id="screen-cam" hidden>
+      <button class="back" type="button" id="cam-back">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        <span>رجوع</span>
+      </button>
+
+      <div class="screen-head">
+        <h2 class="screen-title" id="cam-title">صوّر نفسك دلوقتي</h2>
+        <p class="screen-sub" id="cam-sub">بص في الكاميرا واضغط <b>صوّر</b>. الصورة بتتسجل مع الوقت والمكان.</p>
+      </div>
+
+      <div class="cam-box" id="cam-box">
+        <video id="cam-video" playsinline autoplay muted aria-label="صورة الكاميرا"></video>
+        <img id="cam-still" alt="الصورة اللي اتاخدت" hidden>
+        <div class="cam-overlay" id="cam-overlay" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="cam-overlay-text">جارٍ التجهيز…</span>
+        </div>
+      </div>
+
+      <p class="msg" id="cam-msg" role="status" aria-live="polite"></p>
+
+      <div class="cam-actions">
+        <button class="big" type="button" id="cam-shoot">صوّر</button>
+        <button class="big" type="button" id="cam-pick" hidden>افتح كاميرا التليفون</button>
+        <button class="big big--in" type="button" id="cam-submit" hidden>سجّل</button>
+        <button class="big big--ghost" type="button" id="cam-retake" hidden>صوّر تاني</button>
+      </div>
+      <input type="file" id="cam-file" accept="image/*" capture="user" hidden>
+    </section>
+
+    <!-- ============================================ 4. تم -->
+    <section class="screen" id="screen-done" hidden>
+      <div class="done-card">
+        <div class="done-check" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5.5 5.5L20 7"/></svg>
+        </div>
+        <h2 class="done-title" id="done-title">تم تسجيل حضورك</h2>
+        <p class="done-when" id="done-when"></p>
+        <p class="done-place" id="done-place"></p>
+        <div class="done-photo-wrap"><img class="done-photo" id="done-photo" alt="الصورة اللي اتاخدت وقت التسجيل"></div>
+        <button class="big big--in" type="button" id="done-back">تمام، ارجع للقائمة</button>
+        <p class="done-auto" id="done-auto"></p>
+      </div>
+    </section>
+
+    <!-- ============================================ 5. تسجيل حارس جديد -->
+    <section class="screen screen--narrow" id="screen-join" hidden>
+      <div class="screen-head">
+        <h2 class="screen-title">سجّل نفسك</h2>
+        <p class="screen-sub">اكتب اسمك ورقم موبايلك، اختار شفتك، وصوّر نفسك. المسؤول هيوافق عليك، وبعدها تقدر تسجل حضورك من الصفحة الرئيسية.</p>
+      </div>
+      <div class="login-card">
+        <label class="field">
+          <span class="field-label">اسمك</span>
+          <input id="j-name" type="text" autocomplete="name" maxlength="60" placeholder="الاسم زي ما تحب يظهر">
+        </label>
+        <label class="field">
+          <span class="field-label">رقم موبايلك</span>
+          <input id="j-phone" type="tel" dir="ltr" inputmode="tel" maxlength="11" placeholder="01xxxxxxxxx" autocomplete="tel">
+        </label>
+        <div class="field">
+          <span class="field-label">شفتك</span>
+          <div class="shift-pick" id="j-shift">
+            <button class="shift-opt" type="button" data-shift="1">8 الصبح – 4 العصر</button>
+            <button class="shift-opt" type="button" data-shift="2">4 العصر – 12 بالليل</button>
+            <button class="shift-opt" type="button" data-shift="3">12 بالليل – 8 الصبح</button>
+          </div>
+        </div>
+        <div class="join-photo">
+          <img id="j-photo-img" alt="صورتك" hidden>
+          <span id="j-photo-hint">صورتك — صوّر نفسك أو اختار من صورك</span>
+        </div>
+        <div class="join-shots">
+          <button class="big" type="button" id="j-cam">صوّر نفسك</button>
+          <button class="big" type="button" id="j-gal">اختار من صورك</button>
+        </div>
+        <button class="big big--in" type="button" id="j-send">ابعت للمسؤول</button>
+        <input type="file" id="j-file" accept="image/*" capture="user" hidden>
+        <input type="file" id="j-gal-file" accept="image/*" hidden>
+        <p class="msg" id="j-msg" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- ============================================ 6. تم الإرسال -->
+    <section class="screen" id="screen-join-done" hidden>
+      <div class="done-card">
+        <div class="done-check" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5.5 5.5L20 7"/></svg>
+        </div>
+        <h2 class="done-title">وصل طلبك</h2>
+        <p class="done-when">المسؤول هيراجع طلبك ويوافق عليه</p>
+        <p class="done-place">بعد الموافقة، اسمك هيظهر في الصفحة الرئيسية وتقدر تسجل حضورك وانصرافك.</p>
+        <button class="big big--in" type="button" id="join-done-back">تمام</button>
+      </div>
+    </section>
+
+    <!-- ============================================ 7. دخول المسؤول -->
+    <section class="screen screen--narrow" id="screen-login" hidden>
+      <div class="screen-head">
+        <h2 class="screen-title">دخول المسؤول</h2>
+        <p class="screen-sub">ده الجزء بتاع صاحب الموقع بس. الأمن مش محتاج يدخل هنا.</p>
+      </div>
+      <div class="login-card">
+        <label class="field">
+          <span class="field-label">البريد الإلكتروني</span>
+          <input id="login-email" type="email" dir="ltr" autocomplete="username" inputmode="email" spellcheck="false">
+        </label>
+        <label class="field">
+          <span class="field-label">الرقم السري (6 أرقام)</span>
+          <input id="login-pin" type="password" dir="ltr" autocomplete="current-password" inputmode="numeric" maxlength="6" pattern="[0-9]*" placeholder="••••••">
+        </label>
+        <button class="big big--in" type="button" id="login-btn">دخول</button>
+        <p class="msg" id="login-msg" role="status" aria-live="polite"></p>
+      </div>
+      <p class="login-back"><button class="linklike" type="button" id="login-cancel">رجوع لصفحة الأمن</button></p>
+    </section>
+
+    <!-- ============================================ 6. لوحة المسؤول -->
+    <section class="screen" id="screen-admin" hidden>
+      <div class="admin-head">
+        <div>
+          <h2 class="screen-title">لوحة المسؤول</h2>
+          <p class="admin-who" id="admin-who"></p>
+        </div>
+        <button class="btn btn--ghost" type="button" id="admin-out">خروج</button>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="أقسام اللوحة">
+        <button class="tab is-on" type="button" data-tab="now" role="tab" aria-selected="true">دلوقتي</button>
+        <button class="tab" type="button" data-tab="day" role="tab" aria-selected="false">سجل يوم</button>
+        <button class="tab" type="button" data-tab="req" role="tab" aria-selected="false">الطلبات</button>
+        <button class="tab" type="button" data-tab="names" role="tab" aria-selected="false">الأسماء</button>
+        <button class="tab" type="button" data-tab="more" role="tab" aria-selected="false">إعدادات</button>
+      </nav>
+
+      <div class="tab-panel" id="tab-now" role="tabpanel">
+        <div class="shift-head" id="now-shift"></div>
+        <div class="stat-band" id="now-stats"></div>
+        <div class="present-list" id="present-list"></div>
+        <p class="msg" id="now-msg" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="tab-panel" id="tab-day" role="tabpanel" hidden>
+        <div class="day-bar">
+          <label class="field field--inline">
+            <span class="field-label">اليوم</span>
+            <input id="day-input" type="date" dir="ltr">
+          </label>
+          <button class="btn" type="button" id="day-today">النهاردة</button>
+        </div>
+        <div class="stat-band" id="day-stats"></div>
+        <div class="day-list" id="day-list"></div>
+        <p class="msg" id="day-msg" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="tab-panel" id="tab-req" role="tabpanel" hidden>
+        <div class="panel-card" id="card-leave" hidden>
+          <div class="panel-title">رصيد الإجازة الرسمية</div>
+          <p class="panel-hint">حدّد لكل واحد أيام الإجازة الرسمية بتاعته في السنة. الحارس يقدر يطلب إجازة، وانت اللي توافق أو ترفض.</p>
+          <div id="leave-list"></div>
+          <p class="msg" id="leave-msg" role="status" aria-live="polite"></p>
+        </div>
+        <div id="req-list"></div>
+        <p class="msg" id="req-msg" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="tab-panel" id="tab-names" role="tabpanel" hidden>
+        <div class="panel-card" id="card-pending" hidden>
+          <h3 class="panel-title">طلبات تسجيل جديدة</h3>
+          <p class="panel-hint">اللي سجلوا نفسهم من لينك التسجيل. وافق عليهم يظهروا في قائمة الأمن.</p>
+          <ul class="names-list" id="pending-list"></ul>
+          <p class="msg" id="pending-msg" role="status" aria-live="polite"></p>
+        </div>
+        <div class="panel-card">
+          <h3 class="panel-title">ضيف أسماء</h3>
+          <p class="panel-hint">اكتب اسم واحد في كل سطر. لو عايز تحدد الشفت، حط بعده فاصلة ورقم الشفت: 1 يعني 8 الصبح – 4 العصر، 2 يعني 4 العصر – 12 بالليل، 3 يعني 12 بالليل – 8 الصبح. مثال: محمد سيد, 2</p>
+          <textarea id="add-names" rows="4" placeholder="مثال:&#10;محمد سيد, 1&#10;أحمد فتحي, 2&#10;حسن علي, 3"></textarea>
+          <button class="big big--in" type="button" id="add-btn">ضيف الأسماء</button>
+          <p class="msg" id="add-msg" role="status" aria-live="polite"></p>
+        </div>
+        <div class="panel-card">
+          <h3 class="panel-title">الأسماء المسجلة</h3>
+          <p class="panel-hint">اللي بتظهر للأمن في القائمة. لو شلت اسم، سجلاته القديمة بتفضل موجودة.</p>
+          <ul class="names-list" id="names-list"></ul>
+          <p class="msg" id="names-msg" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-more" role="tabpanel" hidden>
+        <div class="panel-card" id="card-cover" hidden>
+          <h3 class="panel-title">صورة الغلاف</h3>
+          <p class="panel-hint">الصورة اللي بتبان في أول الصفحة.</p>
+          <div class="cover-preview is-empty" id="cover-preview">مفيش صورة غلاف</div>
+          <div class="cover-actions">
+            <button class="btn" type="button" id="cover-btn">اختار صورة</button>
+            <button class="btn btn--danger" type="button" id="cover-clear" hidden>شيل الصورة</button>
+          </div>
+          <input type="file" id="cover-file" accept="image/*" hidden>
+          <p class="msg" id="cover-msg" role="status" aria-live="polite"></p>
+        </div>
+        <div class="panel-card" id="card-theme" hidden>
+          <h3 class="panel-title">لون الصفحة</h3>
+          <p class="panel-hint">ده بيغيّر شكل الموقع لكل اللي بيفتحوه، على طول.</p>
+          <button class="big" type="button" id="theme-toggle">خلّيه فاتح</button>
+          <p class="msg" id="theme-msg" role="status" aria-live="polite"></p>
+        </div>
+        <div class="panel-card" id="card-grace" hidden>
+          <h3 class="panel-title">دقايق السماح للتأخير</h3>
+          <p class="panel-hint">لو الحارس سجّل حضوره خلال الدقايق دي بعد معاد شفته، مبيتحسبش متأخر. الافتراضي 10 دقايق.</p>
+          <label class="field">
+            <span class="field-label">عدد الدقايق</span>
+            <input id="grace-input" type="number" dir="ltr" inputmode="numeric" min="0" max="60" step="1" value="10">
+          </label>
+          <button class="big big--in" type="button" id="grace-save">حفظ</button>
+          <p class="msg" id="grace-msg" role="status" aria-live="polite"></p>
+        </div>
+        <div class="panel-card" id="card-staff" hidden>
+          <h3 class="panel-title">المديرين والموارد البشرية</h3>
+          <p class="panel-hint">الموارد البشرية بتشوف الحضور والصور والمكان بس، ومش بتعدّل ولا تضيف حاجة. المدير بيعمل كل حاجة.</p>
+          <ul class="names-list" id="staff-list"></ul>
+          <div class="staff-add">
+            <label class="field"><span class="field-label">الاسم</span><input id="st-name" type="text"></label>
+            <label class="field"><span class="field-label">البريد الإلكتروني</span><input id="st-email" type="email" dir="ltr" spellcheck="false" autocomplete="off"></label>
+            <label class="field"><span class="field-label">دوره إيه؟</span>
+              <select id="st-role" class="shift-select"><option value="hr">موارد بشرية</option><option value="manager">مدير</option><option value="supervisor">مشرف عام</option></select>
+            </label>
+            <label class="field"><span class="field-label">رقم سري مؤقت (6 أرقام) تديهوله</span><input id="st-pin" type="text" dir="ltr" inputmode="numeric" maxlength="6" placeholder="••••••"></label>
+            <button class="big big--in" type="button" id="st-add">ضيف الشخص</button>
+          </div>
+          <p class="msg" id="staff-msg" role="status" aria-live="polite"></p>
+        </div>
+        <div class="panel-card">
+          <h3 class="panel-title">غيّر الرقم السري</h3>
+          <p class="panel-hint">6 أرقام، وانت اللي بتختاره. لو نسيته، تقدر تدخل برابط على بريدك.</p>
+          <label class="field">
+            <span class="field-label">الرقم الجديد</span>
+            <input id="pin-new" type="password" dir="ltr" inputmode="numeric" maxlength="6" placeholder="••••••">
+          </label>
+          <label class="field">
+            <span class="field-label">اكتبه تاني</span>
+            <input id="pin-new2" type="password" dir="ltr" inputmode="numeric" maxlength="6" placeholder="••••••">
+          </label>
+          <button class="big" type="button" id="pin-save">حفظ الرقم</button>
+          <p class="msg" id="pin-msg" role="status" aria-live="polite"></p>
+        </div>
+        <div class="panel-card">
+          <h3 class="panel-title">عن التطبيق</h3>
+          <p class="panel-hint">كل تسجيل بياخد صورة في اللحظة ومكان الجهاز. الأمن بيشوف الأسماء بس، ومش قادر يشوف السجل ولا يعدّل أي حاجة.</p>
+          <p class="panel-hint">السجل والصور بتتخزن على سيرفر خاص بالموقع، والصور مش متاحة غير لما تدخل بالرقم السري.</p>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<!-- ============================================ صورة السجل -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-backdrop" id="modal-backdrop"></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <button class="modal-close" type="button" id="modal-close" aria-label="إغلاق">✕</button>
+    <h3 class="modal-title" id="modal-title"></h3>
+    <p class="modal-when" id="modal-when"></p>
+    <div class="modal-photo-wrap" id="modal-photo-wrap"><img class="modal-photo" id="modal-photo" alt=""></div>
+    <p class="modal-place" id="modal-place"></p>
+    <a class="modal-map" id="modal-map" href="#" target="_blank" rel="noopener">افتح المكان على الخريطة</a>
+  </div>
+</div>
+
+<div class="modal" id="gmodal" hidden>
+  <div class="modal-backdrop" id="gmodal-backdrop"></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="gfile-name">
+    <button class="modal-close" type="button" id="gmodal-close" aria-label="إغلاق">✕</button>
+    <div class="gfile-head">
+      <div class="gfile-photo" id="gfile-photo">؟</div>
+      <div class="gfile-id">
+        <h3 class="modal-title" id="gfile-name"></h3>
+        <p class="modal-when" id="gfile-shift"></p>
+      </div>
+    </div>
+    <div class="gfile-fields" id="gfile-fields">
+      <label class="field"><span class="field-label">رقم التليفون</span>
+        <input id="gfile-phone" type="tel" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx" autocomplete="off"></label>
+      <label class="field"><span class="field-label">الشفت</span>
+        <select id="gfile-shift-sel" class="shift-select">
+          <option value="1">8 الصبح – 4 العصر</option>
+          <option value="2">4 العصر – 12 بالليل</option>
+          <option value="3">12 بالليل – 8 الصبح</option>
+        </select></label>
+      <div class="gfile-photo-actions">
+        <button class="btn btn--small" type="button" id="gfile-photo-btn">صورة الشخص</button>
+        <input type="file" id="gfile-photo-file" accept="image/*" hidden>
+      </div>
+      <button class="big big--in" type="button" id="gfile-save">حفظ</button>
+      <button class="big big--danger" type="button" id="gfile-del" hidden>حذف نهائي</button>
+      <p class="msg" id="gfile-msg" role="status" aria-live="polite"></p>
+    </div>
+    <div class="gfile-recent" id="gfile-recent"></div>
+  </div>
+</div>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <p>الصفحة دي لتسجيل حضور وانصراف أمن الكومباوند. كل تسجيل بياخد صورة في اللحظة ويسجل مكان الجهاز، والسجل بيتشوف بالرقم السري بس.</p>
+    <p class="foot-login"><a href="#admin" id="foot-login">دخول</a></p>
+    <p class="foot-meta">Alkarma Gates Security · <span id="foot-year">2026</span></p>
+  </div>
+</footer>
+
+<noscript>
+  <div class="wrap"><div class="note"><h2>الصفحة تحتاج JavaScript</h2><p>فعّل JavaScript في المتصفح عشان تقدر تسجل حضورك.</p></div></div>
+</noscript>
+
+<script src="app-v22.js?v=23" defer></script>
+</body>
+</html>
