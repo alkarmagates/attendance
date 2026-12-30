@@ -14,7 +14,7 @@
 <meta property="og:locale" content="ar_EG">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="favicon.svg">
-<link rel="stylesheet" href="styles-v27.css?v=27">
+<link rel="stylesheet" href="styles-v28.css?v=28">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script>try{var t=localStorage.getItem('att-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
@@ -450,6 +450,13 @@
           <button class="big big--in" type="button" id="ded-set-save">حفظ القواعد</button>
           <p class="msg" id="ded-set-msg" role="status" aria-live="polite"></p>
         </div>
+        <div class="panel-card" id="card-rest" hidden>
+          <h3 class="panel-title">أيام الراحة</h3>
+          <p class="panel-hint">اختار الأيام اللي مفيش فيها شغل. اليوم اللي مش من الأيام دي ومفيش فيه حضور بيتحسب غياب على الحارس، ويتحسب عليه خصم الغياب.</p>
+          <div class="rest-chips" id="rest-chips"></div>
+          <button class="big big--in" type="button" id="rest-save">احفظ أيام الراحة</button>
+          <p class="msg" id="rest-msg" role="status" aria-live="polite"></p>
+        </div>
         <div class="panel-card" id="card-late-alert" hidden>
           <h3 class="panel-title">تنبيه التأخير</h3>
           <p class="panel-hint">لما يكون شغّال، بيبانلك في «دلوقتي» مين اتأخر النهاردة بكام دقيقة، وعلامة بعددهم على التاب.</p>
@@ -554,6 +561,6 @@
 </noscript>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
-<script src="app-v27.js?v=27" defer></script>
+<script src="app-v28.js?v=28" defer></script>
 </body>
 </html>
