@@ -937,118 +937,134 @@
 
   function loadNow() {
     var list = el('present-list');
-    if (!guardsAll.length) {
-      list.innerHTML = '<p class="msg">جارٍ التحميل…</p>';
-      return loadAllGuards().then(loadNow).catch(function () {
-        list.innerHTML = '';
-        setMsg(el('now-msg'), 'مش قادرين نجيب الأسماء دلوقتي. جرّب تحديث.', 'msg--err');
-      });
-    }
-    list.innerHTML = '<p class="msg">جارٍ التحميل…</p>';
     var sNo = shiftNo();
-    var sStart = shiftStartAt(sNo);
-    var from = new Date(sStart.getTime() - 6 * 3600 * 1000);
+    list.innerHTML = '<p class="msg">جارٍ التحميل…</p>';
+    setMsg(el('now-msg'), '');
+    var ensure = guardsAll.length ? Promise.resolve() : loadAllGuards();
 
-    return recordQuery(from.toISOString(), new Date(Date.now() + 5 * 60 * 1000).toISOString())
-      .then(function (rows) {
-        rows = Array.isArray(rows) ? rows : [];
-        var byGuard = {};
-        rows.forEach(function (r) { (byGuard[r.guard_id] = byGuard[r.guard_id] || []).push(r); });
+    return ensure.then(function () {
+      el('now-shift').innerHTML =
+        '<div class="sh-title">الشفت الحالي</div>' +
+        '<div class="sh-name">' + esc(SHIFTS[sNo].label) + '</div>' +
+        '<div class="sh-title">من ' + esc(fmtTime(shiftStartAt(sNo).toISOString())) + ' لـ ' +
+        esc(fmtTime(shiftEndAt(sNo).toISOString())) + '</div>';
 
-        var shiftGuards = guardsAll.filter(function (g) { return g.active && (+g.shift === sNo); });
-        var arrived = [], missing = [], others = [];
+      if (!guardsAll.length) {
+        el('now-stats').innerHTML = '';
+        list.innerHTML = '<p class="msg">مفيش أسماء متسجلة لسه. وافق على طلبات التسجيل من قسم «الأسماء» فوق، أو ضيف الأسماء من هناك.</p>';
+        return null;
+      }
 
-        shiftGuards.forEach(function (g) {
-          var rs = byGuard[g.id] || [];
-          var inRec = null;
-          for (var i = rs.length - 1; i >= 0; i--) {
-            if (rs[i].kind === 'in' && new Date(rs[i].at) >= sStart) { inRec = rs[i]; break; }
-          }
-          if (inRec) arrived.push({ g: g, rec: inRec, late: lateMin(sNo, inRec.at) });
-          else missing.push(g);
+      var from = new Date(Date.now() - 30 * 3600 * 1000);
+      return recordQuery(from.toISOString(), new Date(Date.now() + 5 * 60 * 1000).toISOString())
+        .then(function (rows) { renderNowByShift(Array.isArray(rows) ? rows : [], sNo); })
+        .catch(function () {
+          list.innerHTML = '';
+          setMsg(el('now-msg'), 'مش قادرين نجيب السجل دلوقتي. جرّب تحديث.', 'msg--err');
         });
+    }).catch(function () {
+      list.innerHTML = '';
+      setMsg(el('now-msg'), 'مش قادرين نجيب الأسماء دلوقتي. جرّب تحديث.', 'msg--err');
+    });
+  }
 
-        Object.keys(byGuard).forEach(function (id) {
-          var g = guardsAll.filter(function (x) { return x.id === id; })[0];
-          if (!g || !g.active || +g.shift === sNo) return;
-          if (byGuard[id][0].kind === 'in') others.push({ g: g, rec: byGuard[id][0] });
-        });
+  var SHIFT_SECTIONS = {
+    1: { title: 'الشفت الصباحي', hours: '8 الصبح – 4 العصر' },
+    2: { title: 'الشفت المسائي', hours: '4 العصر – 12 بالليل' },
+    3: { title: 'الشفت الليلي', hours: '12 بالليل – 8 الصبح' }
+  };
 
-        arrived.sort(function (a, b) { return new Date(a.rec.at) - new Date(b.rec.at); });
-        var lateCount = arrived.filter(function (a) { return a.late > 0; }).length;
+  function shiftState(g, rows, s) {
+    var start = shiftStartAt(s).getTime();
+    var end = shiftEndAt(s).getTime();
+    var inRec = null, outRec = null;
+    rows.forEach(function (r) {
+      if (r.guard_id !== g.id) return;
+      var t = new Date(r.at).getTime();
+      if (t < start || t > end) return;
+      if (r.kind === 'in' && (!inRec || t > new Date(inRec.at).getTime())) inRec = r;
+      if (r.kind === 'out' && (!outRec || t > new Date(outRec.at).getTime())) outRec = r;
+    });
+    if (inRec && outRec && new Date(outRec.at) < new Date(inRec.at)) outRec = null;
+    return { inRec: inRec, outRec: outRec };
+  }
 
-        el('now-shift').innerHTML =
-          '<div class="sh-title">الشفت الحالي</div>' +
-          '<div class="sh-name">' + esc(SHIFTS[sNo].label) + '</div>' +
-          '<div class="sh-title">من ' + esc(fmtTime(sStart.toISOString())) + ' لـ ' +
-          esc(fmtTime(shiftEndAt(sNo).toISOString())) + '</div>';
+  function shiftHead(s, curShift, summary) {
+    var sec = SHIFT_SECTIONS[s];
+    return '<div class="shift-sec__head">' +
+      '<span class="shift-sec__name">' + esc(sec.title) + '</span>' +
+      '<span class="shift-sec__hours">' + esc(sec.hours) + '</span>' +
+      (s === curShift ? '<span class="tag tag--in">الشفت الحالي</span>' : '') +
+      '</div>' +
+      '<div class="shift-sec__sum">' + esc(summary) + '</div>';
+  }
 
-        el('now-stats').innerHTML = statHtml([
-          { num: shiftGuards.length, label: 'مطلوبين في الشفت' },
-          { num: arrived.length, label: 'وصلوا' },
-          { num: lateCount, label: 'وصلوا متأخر' },
-          { num: missing.length, label: 'لسه مجابوش' }
-        ]);
+  function renderNowByShift(rows, curShift) {
+    var list = el('present-list');
+    var html = '';
+    var stats = null;
 
-        var html = '';
+    [1, 2, 3].forEach(function (s) {
+      var gs = guardsAll.filter(function (g) { return g.active && (+g.shift === s); });
+      var arrived = 0, lateCount = 0;
 
-        if (!shiftGuards.length) {
-          html = '<p class="msg">مفيش أسماء متسجلة على الشفت ده. حدّد شفت كل اسم من قسم «الأسماء».</p>';
+      var cards = gs.map(function (g) {
+        var st = shiftState(g, rows, s);
+        var tag, meta = '';
+        if (st.outRec) {
+          tag = '<span class="tag tag--out">خرج</span>';
+          meta = (st.inRec ? 'حضور ' + fmtTime(st.inRec.at) + ' · ' : '') + 'انصراف ' + fmtTime(st.outRec.at);
+        } else if (st.inRec) {
+          var lm = lateMin(s, st.inRec.at);
+          arrived++;
+          if (lm > 0) lateCount++;
+          tag = lm > 0
+            ? '<span class="tag tag--late">متأخر ' + lm + ' دقيقة</span>'
+            : '<span class="tag tag--in">موجود</span>';
+          meta = 'حضور ' + fmtTime(st.inRec.at);
         } else {
-          html += arrived.map(function (a) {
-            var rec = a.rec;
-            var tag = a.late > 0
-              ? '<span class="tag tag--late">متأخر ' + a.late + ' دقيقة</span>'
-              : '<span class="tag tag--in">وصل في المعاد</span>';
-            return '<div class="row-card">' + thumbHtml(rec) +
-              '<div><div class="row-name">' + esc(a.g.name) + '</div>' +
-              '<div class="row-meta">' + tag + esc(fmtTime(rec.at)) + '</div>' +
-              '<div class="row-meta">' + esc(rec.place || (rec.lat != null ? 'مكان متسجل بالإحداثيات' : 'المكان مش متسجل')) + '</div></div>' +
-              '<div class="row-acts"><button class="row-btn" data-open="' + esc(rec.id) + '">الصورة</button></div></div>';
-          }).join('');
-
-          html += missing.map(function (g) {
-            var mins = Math.round((Date.now() - sStart.getTime()) / 60000);
-            var late = mins > GRACE_MIN ? mins : 0;
-            var tag = late
-              ? '<span class="tag tag--late">متأخر ' + late + ' دقيقة</span>'
-              : '<span class="tag tag--warn">في وقت السماح</span>';
-            return '<div class="row-card row-card--missing">' +
-              '<div class="row-thumb row-thumb--none" aria-hidden="true">؟</div>' +
-              '<div><div class="row-name">' + esc(g.name) + '</div>' +
-              '<div class="row-meta">' + tag + 'لسه مجابش</div></div>' +
-              '<div class="row-acts"></div></div>';
-          }).join('');
+          tag = '<span class="tag tag--warn">لسه مجابش</span>';
         }
+        var thumbRec = st.inRec || st.outRec;
+        var place = thumbRec ? (thumbRec.place || (thumbRec.lat != null ? 'مكان متسجل بالإحداثيات' : 'المكان مش متسجل')) : '';
+        return '<div class="row-card">' +
+          (thumbRec ? thumbHtml(thumbRec) : '<div class="row-thumb row-thumb--none" aria-hidden="true">؟</div>') +
+          '<div><div class="row-name">' + esc(g.name) + '</div>' +
+          '<div class="row-meta">' + tag + esc(meta) + '</div>' +
+          (place ? '<div class="row-meta">' + esc(place) + '</div>' : '') +
+          '</div>' +
+          '<div class="row-acts">' +
+          (thumbRec ? '<button class="row-btn" data-open="' + esc(thumbRec.id) + '">الصورة</button>' : '') +
+          '</div></div>';
+      }).join('');
 
-        if (others.length) {
-          html += '<div class="others-head">من شفت تاني ولسه موجودين</div>' +
-            others.map(function (o) {
-              var short = SHIFTS[+o.g.shift] ? SHIFTS[+o.g.shift].short : '';
-              return '<div class="row-card">' + thumbHtml(o.rec) +
-                '<div><div class="row-name">' + esc(o.g.name) + '</div>' +
-                '<div class="row-meta"><span class="tag tag--warn">شفت ' + esc(short) + '</span>من ' +
-                esc(fmtTime(o.rec.at)) + '</div></div>' +
-                '<div class="row-acts"><button class="row-btn" data-open="' + esc(o.rec.id) + '">الصورة</button></div></div>';
-            }).join('');
-        }
+      if (s === curShift) stats = { total: gs.length, arrived: arrived, late: lateCount };
 
-        list.innerHTML = html;
+      var summary = gs.length
+        ? ('وصل ' + arrived + ' من ' + gs.length + (lateCount ? ' · متأخر ' + lateCount : ''))
+        : 'مفيش أسماء على الشفت ده';
 
-        Array.prototype.forEach.call(list.querySelectorAll('[data-open]'), function (b) {
-          b.addEventListener('click', function () {
-            var id = b.getAttribute('data-open');
-            var rec = rows.filter(function (r) { return r.id === id; })[0];
-            if (rec) openRecord(rec);
-          });
-        });
-        paintThumbs(list, rows);
-        setMsg(el('now-msg'), '');
-      })
-      .catch(function () {
-        list.innerHTML = '';
-        setMsg(el('now-msg'), 'مش قادرين نجيب السجل دلوقتي. جرّب تحديث.', 'msg--err');
+      html += '<div class="shift-sec">' + shiftHead(s, curShift, summary) +
+        (cards || '<p class="msg">مفيش أسماء على الشفت ده.</p>') + '</div>';
+    });
+
+    el('now-stats').innerHTML = stats ? statHtml([
+      { num: stats.total, label: 'مطلوبين في الشفت' },
+      { num: stats.arrived, label: 'وصلوا' },
+      { num: stats.late, label: 'وصلوا متأخر' },
+      { num: Math.max(0, stats.total - stats.arrived), label: 'لسه مجابوش' }
+    ]) : '';
+
+    list.innerHTML = html;
+    Array.prototype.forEach.call(list.querySelectorAll('[data-open]'), function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-open');
+        var rec = rows.filter(function (r) { return r.id === id; })[0];
+        if (rec) openRecord(rec);
       });
+    });
+    paintThumbs(list, rows);
+    setMsg(el('now-msg'), '');
   }
 
   function isToday(iso) {
@@ -1063,54 +1079,69 @@
     var b = dayBounds(y, m, d);
     var list = el('day-list');
     list.innerHTML = '<p class="msg">جارٍ التحميل…</p>';
+    setMsg(el('day-msg'), '');
     return recordQuery(b.start.toISOString(), b.end.toISOString())
       .then(function (rows) {
         rows = Array.isArray(rows) ? rows : [];
-        var groups = groupByGuard(rows);
-        var arrived = 0, leftCount = 0;
-        var html = groups.map(function (g) {
-          var ins = g.rows.filter(function (r) { return r.kind === 'in'; });
-          var outs = g.rows.filter(function (r) { return r.kind === 'out'; });
-          var firstIn = ins.length ? ins[ins.length - 1] : null;
-          var lastOut = outs.length ? outs[0] : null;
-          if (firstIn) arrived++;
-          if (lastOut) leftCount++;
-          var stillIn = g.rows[0].kind === 'in';
-          var tag = stillIn
-            ? '<span class="tag tag--in">لسه موجود</span>'
-            : (lastOut ? '<span class="tag tag--out">مشي</span>' : '');
-          var sh = +g.rows[0].shift || 1;
-          var bits = [];
-          bits.push('شفت ' + (SHIFTS[sh] ? SHIFTS[sh].short : ''));
-          if (firstIn) {
-            var lm = lateMin(sh, firstIn.at);
-            var ea = earlyArrMin(sh, firstIn.at);
-            bits.push('حضور ' + fmtTime(firstIn.at) +
-              (lm ? ' (متأخر ' + lm + 'د)' : (ea ? ' (قبل المعاد ' + ea + 'د)' : '')));
-          }
-          if (lastOut) {
-            var em = earlyMin(sh, lastOut.at);
-            bits.push('انصراف ' + fmtTime(lastOut.at) + (em ? ' (مشي بدري ' + em + 'د)' : ''));
-          }
-          if (!firstIn) bits.push('مفيش حضور متسجل');
-          var thumbRec = firstIn || g.rows[0];
-          return '<div class="row-card">' + thumbHtml(thumbRec) +
-            '<div><div class="row-name">' + esc(g.name) + '</div>' +
-            '<div class="row-meta">' + tag + esc(bits.join(' · ')) + '</div>' +
-            '<div class="row-meta">' + esc((thumbRec.place) || (thumbRec.lat != null ? 'مكان متسجل بالإحداثيات' : 'المكان مش متسجل')) + '</div></div>' +
-            '<div class="row-acts">' +
-            '<button class="row-btn" data-open="' + esc(thumbRec.id) + '">الصورة</button>' +
-            (lastOut ? '<button class="row-btn" data-open="' + esc(lastOut.id) + '">الانصراف</button>' : '') +
-            '</div></div>';
-        }).join('');
+        var totalArrived = 0, totalLeft = 0, html = '';
+
+        [1, 2, 3].forEach(function (s) {
+          var mine = rows.filter(function (r) { return (+r.shift || 1) === s; });
+          var groups = groupByGuard(mine);
+          var secArrived = 0, secLeft = 0;
+
+          var cards = groups.map(function (g) {
+            var ins = g.rows.filter(function (r) { return r.kind === 'in'; });
+            var outs = g.rows.filter(function (r) { return r.kind === 'out'; });
+            var firstIn = ins.length ? ins[ins.length - 1] : null;
+            var lastOut = outs.length ? outs[0] : null;
+            if (firstIn) secArrived++;
+            if (lastOut) secLeft++;
+            var stillIn = g.rows[0].kind === 'in';
+            var tag = stillIn
+              ? '<span class="tag tag--in">لسه موجود</span>'
+              : (lastOut ? '<span class="tag tag--out">مشي</span>' : '');
+            var bits = [];
+            if (firstIn) {
+              var lm = lateMin(s, firstIn.at);
+              var ea = earlyArrMin(s, firstIn.at);
+              bits.push('حضور ' + fmtTime(firstIn.at) +
+                (lm ? ' (متأخر ' + lm + 'د)' : (ea ? ' (قبل المعاد ' + ea + 'د)' : '')));
+            }
+            if (lastOut) {
+              var em = earlyMin(s, lastOut.at);
+              bits.push('انصراف ' + fmtTime(lastOut.at) + (em ? ' (مشي بدري ' + em + 'د)' : ''));
+            }
+            if (!firstIn) bits.push('مفيش حضور متسجل');
+            var thumbRec = firstIn || g.rows[0];
+            return '<div class="row-card">' + thumbHtml(thumbRec) +
+              '<div><div class="row-name">' + esc(g.name) + '</div>' +
+              '<div class="row-meta">' + tag + esc(bits.join(' · ')) + '</div>' +
+              '<div class="row-meta">' + esc((thumbRec.place) || (thumbRec.lat != null ? 'مكان متسجل بالإحداثيات' : 'المكان مش متسجل')) + '</div></div>' +
+              '<div class="row-acts">' +
+              '<button class="row-btn" data-open="' + esc(thumbRec.id) + '">الصورة</button>' +
+              (lastOut ? '<button class="row-btn" data-open="' + esc(lastOut.id) + '">الانصراف</button>' : '') +
+              '</div></div>';
+          }).join('');
+
+          totalArrived += secArrived;
+          totalLeft += secLeft;
+
+          var summary = groups.length
+            ? ('سجلوا حضور ' + secArrived + ' من ' + groups.length + (secLeft ? ' · سجلوا انصراف ' + secLeft : ''))
+            : 'مفيش تسجيل على الشفت ده';
+
+          html += '<div class="shift-sec">' + shiftHead(s, null, summary) +
+            (cards || '<p class="msg">مفيش تسجيل على الشفت ده.</p>') + '</div>';
+        });
 
         el('day-stats').innerHTML = statHtml([
-          { num: arrived, label: 'سجلوا حضور' },
-          { num: leftCount, label: 'سجلوا انصراف' },
-          { num: Math.max(0, (guardsAll.length || 0) - arrived), label: 'مفيش لهم تسجيل' }
+          { num: totalArrived, label: 'سجلوا حضور' },
+          { num: totalLeft, label: 'سجلوا انصراف' },
+          { num: Math.max(0, (guardsAll.length || 0) - totalArrived), label: 'مفيش لهم تسجيل' }
         ]);
 
-        list.innerHTML = html || '<p class="msg">مفيش أي تسجيل في اليوم ده.</p>';
+        list.innerHTML = html;
         Array.prototype.forEach.call(list.querySelectorAll('[data-open]'), function (b) {
           b.addEventListener('click', function () {
             var id = b.getAttribute('data-open');
