@@ -606,7 +606,7 @@
     el('j-photo-img').hidden = true;
     el('j-photo-img').removeAttribute('src');
     el('j-photo-hint').hidden = false;
-    el('j-photo-hint').textContent = 'صورتك — اضغط «صوّر نفسك»';
+    el('j-photo-hint').textContent = 'صورتك — صوّر نفسك أو اختار من صورك';
     setMsg(el('j-msg'), '');
     markShiftPick();
     show('screen-join');
@@ -1808,6 +1808,12 @@
 
     el('j-cam').addEventListener('click', function () { el('j-file').click(); });
     el('j-file').addEventListener('change', function (ev) {
+      var f = ev.target.files && ev.target.files[0];
+      if (f) joinPhoto(f);
+      ev.target.value = '';
+    });
+    if (el('j-gal')) el('j-gal').addEventListener('click', function () { el('j-gal-file').click(); });
+    if (el('j-gal-file')) el('j-gal-file').addEventListener('change', function (ev) {
       var f = ev.target.files && ev.target.files[0];
       if (f) joinPhoto(f);
       ev.target.value = '';
