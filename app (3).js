@@ -601,12 +601,13 @@
   function openJoin() {
     jBlob = null;
     jShift = 2;
-    el('j-name').value = joinName || '';
+    el('j-name').value = '';
     el('j-phone').value = '';
     el('j-photo-img').hidden = true;
+    el('j-photo-img').style.display = 'none';
     el('j-photo-img').removeAttribute('src');
     el('j-photo-hint').hidden = false;
-    el('j-photo-hint').textContent = 'صورتك — اضغط «صوّر نفسك»';
+    el('j-photo-hint').textContent = 'صورتك — صوّر نفسك أو اختار من صورك';
     setMsg(el('j-msg'), '');
     markShiftPick();
     show('screen-join');
@@ -626,6 +627,7 @@
       var img = el('j-photo-img');
       img.src = URL.createObjectURL(blob);
       img.hidden = false;
+      img.style.display = 'block';
       el('j-photo-hint').hidden = true;
       setMsg(el('j-msg'), '');
     });
@@ -656,14 +658,11 @@
       body: jBlob
     }).then(function (r) {
       if (!r.ok) throw new Error('UPLOAD');
-      return makeAvatar(jBlob).then(function (blob2) {
-        if (!blob2) return null;
-        return fetch(SB_URL + '/storage/v1/object/att-avatars/' + avPath, {
-          method: 'POST',
-          headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' },
-          body: blob2
-        }).then(function (r2) { return r2.ok ? avPath : null; }).catch(function () { return null; });
-      });
+      return fetch(SB_URL + '/storage/v1/object/att-avatars/' + avPath, {
+        method: 'POST',
+        headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'image/jpeg' },
+        body: jBlob
+      }).then(function (r2) { return r2.ok ? avPath : null; }).catch(function () { return null; });
     }).then(function (av) {
       return rpc('att_join', {
         p_name: name,
@@ -1815,6 +1814,12 @@
       if (f) joinPhoto(f);
       ev.target.value = '';
     });
+    if (el('j-gal')) el('j-gal').addEventListener('click', function () { el('j-gal-file').click(); });
+    if (el('j-gal-file')) el('j-gal-file').addEventListener('change', function (ev) {
+      var f = ev.target.files && ev.target.files[0];
+      if (f) joinPhoto(f);
+      ev.target.value = '';
+    });
     Array.prototype.forEach.call(document.querySelectorAll('#j-shift .shift-opt'), function (b) {
       b.addEventListener('click', function () {
         jShift = +b.getAttribute('data-shift');
@@ -1829,7 +1834,7 @@
 
     if (location.hash === '#join') { openJoin(); return; }
     if (location.hash === '#admin') tryEnterAdmin();
-    else { show('screen-list'); }
+    else { show('screen-list'); loadGuards().catch(function () {}); }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
