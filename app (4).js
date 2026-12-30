@@ -1,0 +1,1837 @@
+/* ==========================================================================
+   Alkarma Gates — حضور الأمن
+   Guard check-in / check-out with a photo taken at that moment and the
+   device location. Plain JS, no dependencies, no build step.
+   ========================================================================== */
+'use strict';
+
+(function () {
+  var SB_URL = 'https://jrcjlpmwfufwovxphlvp.supabase.co';
+  var SB_KEY = 'sb_publishable_RpiqGg3IxSui9UuoExQQ_g_T1DIGWcd';
+  var TZ = 'Africa/Cairo';
+  var SESSION_KEY = 'att-session';
+  var EMAIL_KEY = 'att-email';
+  var DEFAULT_EMAIL = 'alkarmagates1@gmail.com';
+  var PRESENT_WINDOW_H = 20;      /* a shift may cross midnight */
+  var AUTO_BACK_MS = 14000;
+  var GRACE_MIN = 10;
+
+  /* three fixed shifts, Africa/Cairo */
+  var SHIFTS = {
+    1: { start: 8,  end: 16, label: '8 الصبح – 4 العصر',   short: '8ص–4م' },
+    2: { start: 16, end: 24, label: '4 العصر – 12 بالليل', short: '4م–12م' },
+    3: { start: 0,  end: 8,  label: '12 بالليل – 8 الصبح', short: '12م–8ص' }
+  };
+
+  /* ------------------------------------------------------------ helpers */
+
+  function el(id) { return document.getElementById(id); }
+
+  var ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ESC[c]; }); }
+
+  function toLatinDigits(s) {
+    return String(s).replace(/[\u0660-\u0669\u06F0-\u06F9]/g, function (d) {
+      var c = d.charCodeAt(0);
+      return String(c >= 0x06F0 ? c - 0x06F0 : c - 0x0660);
+    });
+  }
+
+  /* Loose Arabic folding for search only — never for display. */
+  function norm(v) {
+    if (v == null) return '';
+    return toLatinDigits(String(v))
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+      .replace(/\u0640/g, '')
+      .replace(/[\u064B-\u0652\u0670]/g, '')
+      .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627')
+      .replace(/\u0649/g, '\u064A')
+      .replace(/\u0626/g, '\u064A')
+      .replace(/\u0624/g, '\u0648')
+      .replace(/\u0629/g, '\u0647')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  var WEEK = ['الأحد', 'الاتنين', 'الثلاثا', 'الأربعا', 'الخميس', 'الجمعة', 'السبت'];
+  var MONTH = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+               'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+
+  function tzParts(d) {
+    var p = new Intl.DateTimeFormat('en-GB', {
+      timeZone: TZ, hour12: false,
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    }).formatToParts(d).reduce(function (o, x) { o[x.type] = x.value; return o; }, {});
+    return p;
+  }
+
+  function tzOffsetMs(d) {
+    var p = tzParts(d);
+    var asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, (+p.hour) % 24, +p.minute, +p.second);
+    return asUTC - Math.floor(d.getTime() / 1000) * 1000;
+  }
+
+  /* Local (Cairo) calendar day -> UTC instants */
+  function dayBounds(y, m, d) {
+    var guess = Date.UTC(y, m - 1, d, 0, 0, 0);
+    var off = tzOffsetMs(new Date(guess));
+    var start = guess - off;
+    off = tzOffsetMs(new Date(start));
+    start = guess - off;
+    var end = start + 24 * 3600 * 1000;
+    return { start: new Date(start), end: new Date(end) };
+  }
+
+  function cairoNow() {
+    var p = tzParts(new Date());
+    return { y: +p.year, m: +p.month, d: +p.day, hh: +p.hour % 24, mm: +p.minute };
+  }
+
+  function shiftNo() {
+    var n = cairoNow();
+    if (n.hh >= 8 && n.hh < 16) return 1;
+    if (n.hh >= 16) return 2;
+    return 3;
+  }
+
+  function shiftStartAt(no, ref) {
+    var p = tzParts(ref || new Date());
+    var b = dayBounds(+p.year, +p.month, +p.day);
+    return new Date(b.start.getTime() + SHIFTS[no].start * 3600 * 1000);
+  }
+
+  function shiftEndAt(no, ref) {
+    return new Date(shiftStartAt(no, ref).getTime() + 8 * 3600 * 1000);
+  }
+
+  function lateMin(no, iso) {
+    var d = (new Date(iso).getTime() - shiftStartAt(no, new Date(iso)).getTime()) / 60000;
+    return d > GRACE_MIN ? Math.round(d) : 0;
+  }
+
+  function earlyArrMin(no, iso) {
+    var d = (shiftStartAt(no, new Date(iso)).getTime() - new Date(iso).getTime()) / 60000;
+    return d > GRACE_MIN ? Math.round(d) : 0;
+  }
+
+  function earlyMin(no, iso) {
+    var d = (shiftEndAt(no, new Date(iso)).getTime() - new Date(iso).getTime()) / 60000;
+    return d > GRACE_MIN ? Math.round(d) : 0;
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '—';
+    var p = new Intl.DateTimeFormat('en-GB', {
+      timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: true
+    }).formatToParts(d).reduce(function (o, x) { o[x.type] = x.value; return o; }, {});
+    var hh = parseInt(p.hour, 10);
+    var pm = String(p.dayPeriod || '').toLowerCase().indexOf('p') === 0;
+    var h12 = hh % 12 === 0 ? 12 : hh % 12;
+    return h12 + ':' + p.minute + ' ' + (pm ? 'م' : 'ص');
+  }
+
+  function fmtDayLong(d) {
+    return WEEK[d.getDay()] + ' ' + d.getDate() + ' ' + MONTH[d.getMonth()] + ' ' + d.getFullYear();
+  }
+
+  function fmtDayShort(iso) {
+    var d = new Date(iso);
+    var p = tzParts(d);
+    return (+p.day) + ' ' + MONTH[(+p.month) - 1];
+  }
+
+  function dateInputValue(d) {
+    var p = tzParts(d);
+    return p.year + '-' + p.month + '-' + p.day;
+  }
+
+  /* --------------------------------------------------------------- net */
+
+  function api(path, opts) {
+    opts = opts || {};
+    var headers = Object.assign({
+      apikey: SB_KEY,
+      Authorization: 'Bearer ' + ((opts.token) || SB_KEY)
+    }, opts.headers || {});
+    return fetch(SB_URL + path, {
+      method: opts.method || 'GET',
+      headers: headers,
+      body: opts.body,
+      cache: 'no-store'
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var data = null;
+        try { data = t ? JSON.parse(t) : null; } catch (e) { data = t; }
+        if (!r.ok) {
+          var err = new Error((data && data.message) || ('HTTP ' + r.status));
+          err.status = r.status;
+          err.data = data;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  function rpc(name, args, token) {
+    return api('/rest/v1/rpc/' + name, {
+      method: 'POST',
+      token: token,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(args || {})
+    });
+  }
+
+  /* ------------------------------------------------------------ screens */
+
+  var SCREENS = ['screen-list', 'screen-action', 'screen-cam', 'screen-done', 'screen-join', 'screen-join-done', 'screen-login', 'screen-admin'];
+
+  function show(id) {
+    SCREENS.forEach(function (s) {
+      var node = el(s);
+      if (node) node.hidden = (s !== id);
+    });
+    if (id !== 'screen-cam') stopCamera();
+    window.scrollTo(0, 0);
+  }
+
+  function setMsg(node, text, cls) {
+    if (!node) return;
+    node.textContent = text || '';
+    node.className = 'msg' + (cls ? ' ' + cls : '');
+  }
+
+  /* ---------------------------------------------------------- public UI */
+
+  var guards = [];
+  var guard = null;
+  var kind = null;
+  var photoBlob = null;
+  var photoObjUrl = null;
+  var camStream = null;
+  var busy = false;
+
+  var AV_BASE = SB_URL + '/storage/v1/object/public/att-avatars/';
+
+  function avatarUrl(path) {
+    if (!path) return null;
+    if (/^https?:/.test(path)) return path;
+    return AV_BASE + path.replace(/^\/+/, '');
+  }
+
+  function loadGuards() {
+    var grid = el('guard-grid');
+    grid.innerHTML = '<p class="msg">جارٍ تحميل الأسماء…</p>';
+    return api('/rest/v1/att_guards?select=id,name,shift,avatar_path&order=sort.asc,name.asc')
+      .then(function (rows) {
+        guards = Array.isArray(rows) ? rows : [];
+        renderGuards();
+        return guards;
+      })
+      .catch(function () {
+        grid.innerHTML = '';
+        setMsg(el('list-msg'), 'مش قادرين نجيب الأسماء دلوقتي. اتأكد من النت وجرّب تحديث الصفحة.', 'msg--err');
+        throw new Error('guards');
+      });
+  }
+
+  function renderGuards() {
+    var grid = el('guard-grid');
+    if (!guards.length) {
+      grid.innerHTML = '';
+      setMsg(el('list-msg'), 'مفيش حد متسجل لسه. اضغط «سجّل نفسك» تحت.', '');
+      return;
+    }
+    setMsg(el('list-msg'), '');
+    grid.innerHTML = guards.map(function (g) {
+      var av = avatarUrl(g.avatar_path);
+      var face = av
+        ? '<img class="tile-img" loading="lazy" alt="' + esc(g.name) + '" src="' + esc(av) + '">'
+        : '<span class="tile-img tile-initial">' + esc((g.name || '؟').charAt(0)) + '</span>';
+      return '<button class="tile" type="button" data-id="' + esc(g.id) + '">' +
+        face +
+        '<span class="tile-name">' + esc(g.name) + '</span>' +
+        '<span class="tile-shift">' + esc(SHIFTS[+g.shift || 1].short) + '</span>' +
+        '</button>';
+    }).join('');
+
+    Array.prototype.forEach.call(grid.querySelectorAll('[data-id]'), function (b) {
+      b.addEventListener('click', function () {
+        var g = guards.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
+        if (g) pickGuard(g);
+      });
+    });
+  }
+
+  function pickGuard(g) {
+    guard = g;
+    kind = null;
+    el('g-name').textContent = g.name;
+    el('g-shift').textContent = 'شفتك: ' + SHIFTS[+g.shift || 1].label;
+    var st = el('g-state');
+    st.textContent = '';
+    setMsg(el('action-msg'), '');
+    el('btn-in').disabled = false;
+    el('btn-out').disabled = false;
+    show('screen-action');
+
+    rpc('att_last', { p_guard: g.id }).then(function (res) {
+      if (!guard || guard.id !== g.id) return;
+      if (!res || !res.kind) {
+        st.innerHTML = 'مفيش تسجيل ليك لسه. اضغط <b>حضور</b> لما توصل.';
+        return;
+      }
+      var when = fmtTime(res.at);
+      var days = Math.floor((Date.now() - new Date(res.at).getTime()) / 86400000);
+      if (days >= 1) when = fmtDayShort(res.at) + ' ' + when;
+      if (res.kind === 'in') {
+        st.innerHTML = '<span class="dot"></span>مسجل <b>حضور</b> من ' + esc(when);
+      } else {
+        st.innerHTML = 'آخر تسجيل: <b>انصراف</b> ' + esc(when);
+      }
+    }).catch(function () { /* status is a nicety, never a blocker */ });
+  }
+
+  /* ------------------------------------------------------------- camera */
+
+  function openCam(which) {
+    kind = which;
+    photoBlob = null;
+    if (photoObjUrl) { URL.revokeObjectURL(photoObjUrl); photoObjUrl = null; }
+    el('cam-title').textContent = which === 'in' ? 'صوّر نفسك وانت داخل' : 'صوّر نفسك وانت ماشي';
+    el('cam-sub').innerHTML = 'بص في الكاميرا واضغط <b>صوّر</b>. الصورة بتتسجل مع الوقت والمكان.';
+    el('cam-still').hidden = true;
+    el('cam-still').removeAttribute('src');
+    el('cam-video').hidden = false;
+    el('cam-shoot').hidden = false;
+    el('cam-shoot').disabled = false;
+    el('cam-submit').hidden = true;
+    el('cam-retake').hidden = true;
+    el('cam-pick').hidden = true;
+    el('cam-file').value = '';
+    setMsg(el('cam-msg'), '');
+    show('screen-cam');
+    startCamera();
+  }
+
+  function startCamera() {
+    stopCamera();
+    var overlay = el('cam-overlay');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      camFallback('المتصفح ده مش بيسمح بالكاميرا من هنا.');
+      return;
+    }
+    overlay.hidden = false;
+    el('cam-overlay-text').textContent = 'بنفتح الكاميرا…';
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 1280 } },
+      audio: false
+    }).then(function (stream) {
+      camStream = stream;
+      var v = el('cam-video');
+      v.srcObject = stream;
+      var p = v.play();
+      if (p && p.catch) p.catch(function () {});
+      overlay.hidden = true;
+      el('cam-shoot').hidden = false;
+    }).catch(function () {
+      camFallback('الكاميرا مش متاحة على الجهاز ده.');
+    });
+  }
+
+  function camFallback(reason) {
+    el('cam-overlay').hidden = true;
+    el('cam-video').hidden = true;
+    el('cam-shoot').hidden = true;
+    el('cam-pick').hidden = false;
+    setMsg(el('cam-msg'), reason + ' اضغط الزرار اللي تحت وصوّر من كاميرا التليفون.', 'msg--err');
+  }
+
+  function stopCamera() {
+    if (camStream) {
+      try { camStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      camStream = null;
+    }
+    var v = el('cam-video');
+    if (v) v.srcObject = null;
+  }
+
+  function useStill(blob) {
+    photoBlob = blob;
+    if (photoObjUrl) URL.revokeObjectURL(photoObjUrl);
+    photoObjUrl = URL.createObjectURL(blob);
+    stopCamera();
+    el('cam-video').hidden = true;
+    var still = el('cam-still');
+    still.src = photoObjUrl;
+    still.hidden = false;
+    el('cam-shoot').hidden = true;
+    el('cam-pick').hidden = true;
+    el('cam-submit').hidden = false;
+    el('cam-retake').hidden = false;
+    setMsg(el('cam-msg'), '');
+    el('cam-sub').innerHTML = 'الصورة دي هي اللي هتتسجل. لو مش واضحة، اضغط <b>صوّر تاني</b>.';
+  }
+
+  function canvasToBlob(canvas, cb) {
+    if (canvas.toBlob) {
+      canvas.toBlob(cb, 'image/jpeg', 0.72);
+      return;
+    }
+    var d = canvas.toDataURL('image/jpeg', 0.72);
+    var bin = atob(d.split(',')[1]);
+    var arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    cb(new Blob([arr], { type: 'image/jpeg' }));
+  }
+
+  function shoot() {
+    var v = el('cam-video');
+    if (!v || !v.videoWidth) {
+      setMsg(el('cam-msg'), 'الكاميرا لسه بتفتح. استنى لحظة وجرّب تاني.', 'msg--err');
+      return;
+    }
+    var vw = v.videoWidth, vh = v.videoHeight;
+    var scale = Math.min(1, 900 / Math.max(vw, vh));
+    var c = document.createElement('canvas');
+    c.width = Math.round(vw * scale);
+    c.height = Math.round(vh * scale);
+    var ctx = c.getContext('2d');
+    ctx.drawImage(v, 0, 0, c.width, c.height);
+    canvasToBlob(c, function (blob) {
+      if (!blob) { setMsg(el('cam-msg'), 'حصلت مشكلة في تصوير الصورة. جرّب تاني.', 'msg--err'); return; }
+      useStill(blob);
+    });
+  }
+
+  function fromFile(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type || '')) {
+      setMsg(el('cam-msg'), 'الملف ده مش صورة. اختار صورة من الكاميرا.', 'msg--err');
+      return;
+    }
+    var img = new Image();
+    var url = URL.createObjectURL(file);
+    img.onload = function () {
+      var scale = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight));
+      var c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * scale);
+      c.height = Math.round(img.naturalHeight * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      canvasToBlob(c, function (blob) {
+        if (blob) useStill(blob);
+        else setMsg(el('cam-msg'), 'مش قادرين نقرا الصورة دي. جرّب صورة تانية.', 'msg--err');
+      });
+    };
+    img.onerror = function () {
+      URL.revokeObjectURL(url);
+      setMsg(el('cam-msg'), 'مش قادرين نقرا الصورة دي. جرّب صورة تانية.', 'msg--err');
+    };
+    img.src = url;
+  }
+
+  /* ------------------------------------------------------------ location */
+
+  function getPosition() {
+    return new Promise(function (resolve, reject) {
+      if (!navigator.geolocation) return reject(new Error('no_geo'));
+      navigator.geolocation.getCurrentPosition(function (p) {
+        resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy });
+      }, function (e) { reject(e); }, {
+        enableHighAccuracy: true,
+        timeout: 14000,
+        maximumAge: 30000
+      });
+    });
+  }
+
+  function reverseGeocode(pos) {
+    if (!pos) return Promise.resolve(null);
+    var ctrl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 3500);
+    var url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=ar' +
+      '&lat=' + encodeURIComponent(pos.lat) + '&lon=' + encodeURIComponent(pos.lng);
+    return fetch(url, { signal: ctrl ? ctrl.signal : undefined, headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        clearTimeout(timer);
+        if (!d) return null;
+        var a = d.address || {};
+        var bits = [];
+        var road = a.road || a.pedestrian || a.footway || a.neighbourhood || a.suburb;
+        if (road) bits.push(road);
+        var area = a.suburb && a.suburb !== road ? a.suburb : (a.city_district || a.city || a.town || a.village);
+        if (area && bits.indexOf(area) === -1) bits.push(area);
+        var txt = bits.join('، ');
+        if (!txt && d.display_name) txt = String(d.display_name).split(',').slice(0, 2).join('، ');
+        return txt ? txt.slice(0, 180) : null;
+      })
+      .catch(function () { clearTimeout(timer); return null; });
+  }
+
+  /* -------------------------------------------------------------- submit */
+
+  function uploadPhoto(blob) {
+    var path = 'g/' + guard.id + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
+    return fetch(SB_URL + '/storage/v1/object/att-photos/' + path, {
+      method: 'POST',
+      headers: {
+        apikey: SB_KEY,
+        Authorization: 'Bearer ' + SB_KEY,
+        'Content-Type': 'image/jpeg',
+        'cache-control': 'max-age=3600',
+        'x-upsert': 'false'
+      },
+      body: blob
+    }).then(function (r) {
+      if (r.ok) return path;
+      return r.text().then(function (t) { throw new Error('UPLOAD ' + r.status + ' ' + t); });
+    });
+  }
+
+  function friendlyError(e) {
+    var m = String((e && e.message) || '');
+    if (m.indexOf('dup') > -1) return 'انت مسجل نفس الحاجة من شوية. استنى دقيقة وجرّب تاني.';
+    if (m.indexOf('too_many') > -1) return 'محاولات كتير في وقت قصير. استنى شوية وجرّب تاني.';
+    if (m.indexOf('bad_guard') > -1) return 'الاسم ده مش متاح دلوقتي. ارجع للقائمة واختار اسمك تاني.';
+    if (m.indexOf('bad_photo') > -1) return 'الصورة مش وصلت. جرّب تصور تاني.';
+    if (m.indexOf('UPLOAD') > -1) return 'الصورة مش اترفعت. اتأكد من النت وجرّب تاني.';
+    return 'حصلت مشكلة والتسجيل متمش. اتأكد من النت وجرّب تاني.';
+  }
+
+  function submit() {
+    if (busy || !photoBlob || !guard || !kind) return;
+    busy = true;
+    el('cam-submit').disabled = true;
+    el('cam-retake').disabled = true;
+    el('cam-overlay').hidden = false;
+    el('cam-overlay-text').textContent = (kind === 'in') ? 'بناخد مكانك…' : 'بنحفظ التسجيل…';
+
+    var posP = (kind === 'in')
+      ? getPosition().catch(function () { return null; })
+      : Promise.resolve(null);
+
+    Promise.all([posP, uploadPhoto(photoBlob)]).then(function (res) {
+      var pos = res[0], path = res[1];
+      el('cam-overlay-text').textContent = 'بنحفظ التسجيل…';
+      return reverseGeocode(pos).then(function (place) {
+        return rpc('att_checkin', {
+          p_guard: guard.id,
+          p_kind: kind,
+          p_photo: path,
+          p_lat: pos ? pos.lat : null,
+          p_lng: pos ? pos.lng : null,
+          p_acc: pos ? pos.acc : null,
+          p_place: place
+        }).then(function (row) {
+          return { row: row, pos: pos, place: place };
+        });
+      });
+    }).then(function (out) {
+      busy = false;
+      el('cam-submit').disabled = false;
+      el('cam-retake').disabled = false;
+      el('cam-overlay').hidden = true;
+      finish(kind, out.row, out.pos, out.place);
+    }).catch(function (e) {
+      busy = false;
+      el('cam-submit').disabled = false;
+      el('cam-retake').disabled = false;
+      el('cam-overlay').hidden = true;
+      setMsg(el('cam-msg'), friendlyError(e), 'msg--err');
+    });
+  }
+
+  var backTimer = null;
+  var tickTimer = null;
+
+  function finish(which, row, pos, place) {
+    el('done-title').textContent = which === 'in' ? 'تم تسجيل حضورك' : 'تم تسجيل انصرافك';
+    var sh = (row && row.shift) || (+guard.shift || 1);
+    var atISO = row && row.at ? row.at : new Date().toISOString();
+    var extra = '';
+    if (which === 'in') {
+      var lm = lateMin(sh, atISO);
+      var em0 = earlyArrMin(sh, atISO);
+      extra = lm ? ' · متأخر ' + lm + ' دقيقة'
+            : (em0 ? ' · وصلت قبل المعاد بـ ' + em0 + ' دقيقة' : ' · في المعاد');
+    } else {
+      var em = earlyMin(sh, atISO);
+      extra = em ? ' · مشيت قبل المعاد بـ ' + em + ' دقيقة' : '';
+    }
+    el('done-when').textContent = guard.name + ' · ' + fmtTime(atISO) + extra;
+    el('done-place').textContent = place
+      ? place
+      : (pos ? 'المكان متسجل بالإحداثيات' : 'المكان مش متسجل (الموقع مقفول على الجهاز)');
+    el('done-photo').src = photoObjUrl || '';
+    show('screen-done');
+
+    var left = Math.round(AUTO_BACK_MS / 1000);
+    el('done-auto').textContent = 'هترجع للقائمة لوحدها بعد ' + left + ' ثانية';
+    clearInterval(tickTimer);
+    tickTimer = setInterval(function () {
+      left -= 1;
+      if (left <= 0) { clearInterval(tickTimer); return; }
+      el('done-auto').textContent = 'هترجع للقائمة لوحدها بعد ' + left + ' ثانية';
+    }, 1000);
+    clearTimeout(backTimer);
+    backTimer = setTimeout(backToList, AUTO_BACK_MS);
+  }
+
+  function backToList() {
+    clearTimeout(backTimer);
+    clearInterval(tickTimer);
+    guard = null; kind = null; photoBlob = null;
+    if (photoObjUrl) { URL.revokeObjectURL(photoObjUrl); photoObjUrl = null; }
+    el('guard-grid').innerHTML = '';
+    setMsg(el('list-msg'), '');
+    show('screen-list');
+    loadGuards().catch(function () {});
+  }
+
+  /* --------------------------------------------------- guard self-join */
+
+  var jBlob = null;
+  var jShift = 2;
+
+  function openJoin() {
+    jBlob = null;
+    jShift = 2;
+    el('j-name').value = joinName || '';
+    el('j-phone').value = '';
+    el('j-photo-img').hidden = true;
+    el('j-photo-img').removeAttribute('src');
+    el('j-photo-hint').hidden = false;
+    el('j-photo-hint').textContent = 'صورتك — اضغط «صوّر نفسك»';
+    setMsg(el('j-msg'), '');
+    markShiftPick();
+    show('screen-join');
+  }
+
+  function markShiftPick() {
+    Array.prototype.forEach.call(document.querySelectorAll('#j-shift .shift-opt'), function (b) {
+      b.classList.toggle('is-on', +b.getAttribute('data-shift') === jShift);
+    });
+  }
+
+  function joinPhoto(file) {
+    if (!file) return;
+    compressImage(file, 800, function (blob) {
+      if (!blob) { setMsg(el('j-msg'), 'مش قادرين نقرا الصورة دي. جرّب تاني.', 'msg--err'); return; }
+      jBlob = blob;
+      var img = el('j-photo-img');
+      img.src = URL.createObjectURL(blob);
+      img.hidden = false;
+      el('j-photo-hint').hidden = true;
+      setMsg(el('j-msg'), '');
+    });
+  }
+
+  function joinSend() {
+    var name = (el('j-name').value || '').trim();
+    var phone = (el('j-phone').value || '').replace(/[^0-9]/g, '');
+    setMsg(el('j-msg'), '');
+    if (name.length < 2) { setMsg(el('j-msg'), 'اكتب اسمك.', 'msg--err'); return; }
+    if (!/^01[0125][0-9]{8}$/.test(phone)) { setMsg(el('j-msg'), 'اكتب رقم موبايل مصري صح، زي 01012345678.', 'msg--err'); return; }
+    if (!jBlob) { setMsg(el('j-msg'), 'لازم تصوّر نفسك الأول.', 'msg--err'); return; }
+
+    var btn = el('j-send');
+    btn.disabled = true;
+    setMsg(el('j-msg'), 'بنبعت…');
+    var path = 'join/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
+    var avPath = 'a/' + Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '.jpg';
+
+    fetch(SB_URL + '/storage/v1/object/att-photos/' + path, {
+      method: 'POST',
+      headers: {
+        apikey: SB_KEY,
+        Authorization: 'Bearer ' + SB_KEY,
+        'Content-Type': 'image/jpeg',
+        'x-upsert': 'false'
+      },
+      body: jBlob
+    }).then(function (r) {
+      if (!r.ok) throw new Error('UPLOAD');
+      return makeAvatar(jBlob).then(function (blob2) {
+        if (!blob2) return null;
+        return fetch(SB_URL + '/storage/v1/object/att-avatars/' + avPath, {
+          method: 'POST',
+          headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' },
+          body: blob2
+        }).then(function (r2) { return r2.ok ? avPath : null; }).catch(function () { return null; });
+      });
+    }).then(function (av) {
+      return rpc('att_join', {
+        p_name: name,
+        p_phone: phone,
+        p_photo: path,
+        p_shift: jShift,
+        p_avatar: av || null
+      });
+    }).then(function (res) {
+      var g = { id: res.id, name: res.name, shift: res.shift };
+      guard = g;
+      kind = 'in';
+      var posP = getPosition().catch(function () { return null; });
+      return Promise.all([posP]).then(function (rr) {
+        var pos = rr[0];
+        return reverseGeocode(pos).then(function (place) {
+          return rpc('att_checkin', {
+            p_guard: g.id, p_kind: 'in', p_photo: path,
+            p_lat: pos ? pos.lat : null, p_lng: pos ? pos.lng : null,
+            p_acc: pos ? pos.acc : null, p_place: place
+          }).then(function (row) {
+            btn.disabled = false;
+            finish('in', row, pos, place);
+          });
+        });
+      });
+    }).catch(function (e) {
+      btn.disabled = false;
+      var m = String((e && e.message) || '');
+      if (m.indexOf('phone_exists') > -1) setMsg(el('j-msg'), 'الرقم ده متسجل قبل كده. لو ده انت، كلم المسؤول.', 'msg--err');
+      else if (m.indexOf('bad_phone') > -1) setMsg(el('j-msg'), 'اكتب رقم موبايل مصري صح.', 'msg--err');
+      else if (m.indexOf('too_many') > -1) setMsg(el('j-msg'), 'في طلبات كتير مستنية. استنى شوية وجرّب تاني.', 'msg--err');
+      else if (m.indexOf('UPLOAD') > -1) setMsg(el('j-msg'), 'الصورة مش اترفعت. اتأكد من النت وجرّب تاني.', 'msg--err');
+      else setMsg(el('j-msg'), 'حصلت مشكلة والطلب متمش. جرّب تاني.', 'msg--err');
+    });
+  }
+
+  /* ------------------------------------------------------ pending guards */
+
+  function loadPending() {
+    var list = el('pending-list');
+    var card = el('card-pending');
+    if (!list || myRole !== 'manager') return Promise.resolve();
+    return api('/rest/v1/att_guards?select=id,name,phone,shift,photo_path&pending=eq.true&order=created_at.asc',
+      { token: token() })
+      .then(function (rows) {
+        rows = Array.isArray(rows) ? rows : [];
+        if (card) card.hidden = !rows.length;
+        if (!rows.length) { list.innerHTML = ''; return; }
+        list.innerHTML = rows.map(function (g) {
+          return '<li class="pend-row" data-pend="' + esc(g.id) + '">' +
+            '<div class="row-thumb pend-thumb" data-pend-photo="' + esc(g.id) + '">…</div>' +
+            '<div class="pend-info">' +
+            '<div class="row-name">' + esc(g.name) + '</div>' +
+            '<div class="row-meta" dir="ltr">' + esc(g.phone || '') + '</div>' +
+            '<div class="row-meta">' + esc(SHIFTS[+g.shift || 1].label) + '</div>' +
+            '</div>' +
+            '<div class="row-acts">' +
+            '<button class="row-btn row-btn--ok" data-approve="' + esc(g.id) + '">وافق</button>' +
+            '<button class="row-btn row-btn--no" data-reject="' + esc(g.id) + '">ارفض</button>' +
+            '</div></li>';
+        }).join('');
+
+        Array.prototype.forEach.call(list.querySelectorAll('[data-pend-photo]'), function (node) {
+          var id = node.getAttribute('data-pend-photo');
+          var g = rows.filter(function (x) { return x.id === id; })[0];
+          if (!g || !g.photo_path) { node.textContent = '؟'; return; }
+          signedUrl(g.photo_path).then(function (u) {
+            if (u) node.innerHTML = '<img alt="" src="' + esc(u) + '">';
+          });
+        });
+
+        Array.prototype.forEach.call(list.querySelectorAll('[data-approve]'), function (b) {
+          b.addEventListener('click', function () {
+            b.disabled = true;
+            patchGuard(b.getAttribute('data-approve'), { active: true, pending: false }).then(function () {
+              setMsg(el('pending-msg'), 'تمت الموافقة. الاسم بقى في قائمة الأمن.', 'msg--ok');
+              return Promise.all([loadPending(), loadAllGuards()]);
+            }).catch(function () {
+              b.disabled = false;
+              setMsg(el('pending-msg'), 'تعذّر. جرّب تاني.', 'msg--err');
+            });
+          });
+        });
+
+        Array.prototype.forEach.call(list.querySelectorAll('[data-reject]'), function (b) {
+          b.addEventListener('click', function () {
+            if (!window.confirm('هيتشال الطلب خالص. نكمل؟')) return;
+            b.disabled = true;
+            validSession().then(function (s) {
+              if (!s) throw new Error('SIGNED_OUT');
+              return api('/rest/v1/att_guards?id=eq.' + encodeURIComponent(b.getAttribute('data-reject')), {
+                method: 'DELETE',
+                token: s.access_token
+              });
+            }).then(function () {
+              setMsg(el('pending-msg'), 'الطلب اتشال.', 'msg--ok');
+              return loadPending();
+            }).catch(function () {
+              b.disabled = false;
+              setMsg(el('pending-msg'), 'تعذّر. جرّب تاني.', 'msg--err');
+            });
+          });
+        });
+      })
+      .catch(function () { if (card) card.hidden = true; });
+  }
+
+  /* --------------------------------------------------------------- auth */
+
+  var session = null;
+
+  function readSession() {
+    try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { session = null; }
+    return session;
+  }
+
+  function storeSession(s) {
+    session = s;
+    try {
+      if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch (e) {}
+  }
+
+  function storeSessionFromAuth(d) {
+    storeSession({
+      access_token: d.access_token,
+      refresh_token: d.refresh_token,
+      expires_at: Date.now() + ((d.expires_in || 3600) * 1000),
+      email: (d.user && d.user.email) || (session && session.email) || DEFAULT_EMAIL
+    });
+  }
+
+  function refreshSession() {
+    if (!session || !session.refresh_token) return Promise.reject(new Error('NO_REFRESH'));
+    return fetch(SB_URL + '/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: session.refresh_token })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (d) { storeSessionFromAuth(d); return session; });
+  }
+
+  function validSession() {
+    if (!session || !session.access_token) return Promise.resolve(null);
+    if (session.expires_at && session.expires_at - 60000 > Date.now()) return Promise.resolve(session);
+    return refreshSession().catch(function () { storeSession(null); return null; });
+  }
+
+  function token() { return session ? session.access_token : null; }
+
+  function signIn(email, pin) {
+    return fetch(SB_URL + '/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, password: pin })
+    }).then(function (r) {
+      if (r.status === 429) throw new Error('THROTTLED');
+      if (r.status === 400 || r.status === 401) throw new Error('WRONG');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      storeSessionFromAuth(d);
+      try { localStorage.setItem(EMAIL_KEY, email); } catch (e) {}
+      return session;
+    });
+  }
+
+  /* -------------------------------------------------------------- admin */
+
+  var signedCache = {};
+  var myRole = null;
+  var gfileId = null;
+  var dayDate = null;
+
+  function signedUrl(path) {
+    if (!path) return Promise.resolve(null);
+    if (signedCache[path]) return Promise.resolve(signedCache[path]);
+    return api('/storage/v1/object/sign/att-photos/' + path, {
+      method: 'POST',
+      token: token(),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expiresIn: 3600 })
+    }).then(function (d) {
+      if (!d || !d.signedURL) return null;
+      var url = SB_URL + '/storage/v1' + d.signedURL;
+      signedCache[path] = url;
+      return url;
+    }).catch(function () { return null; });
+  }
+
+  function recordQuery(fromISO, toISO) {
+    return api('/rest/v1/att_records?select=id,guard_id,kind,at,photo_path,place,lat,lng,accuracy,shift,guard:att_guards(name,shift)' +
+      '&at=gte.' + encodeURIComponent(fromISO) + '&at=lt.' + encodeURIComponent(toISO) +
+      '&order=at.desc&limit=800', { token: token() });
+  }
+
+  function groupByGuard(rows) {
+    var byId = {};
+    rows.forEach(function (r) {
+      var id = r.guard_id;
+      if (!byId[id]) {
+        byId[id] = { guard_id: id, name: (r.guard && r.guard.name) || '—', rows: [] };
+      }
+      byId[id].rows.push(r);
+    });
+    return Object.keys(byId).map(function (k) { return byId[k]; });
+  }
+
+  function statHtml(items) {
+    return items.map(function (s) {
+      return '<div class="stat"><div class="stat-num">' + esc(s.num) + '</div>' +
+        '<div class="stat-label">' + esc(s.label) + '</div></div>';
+    }).join('');
+  }
+
+  function thumbHtml(rec) {
+    return '<div class="row-thumb" data-rec="' + esc(rec.id) + '" role="button" tabindex="0" aria-label="صورة التسجيل">…</div>';
+  }
+
+  function paintThumbs(container, rows) {
+    var nodes = container.querySelectorAll('[data-rec]');
+    Array.prototype.forEach.call(nodes, function (node) {
+      var id = node.getAttribute('data-rec');
+      var rec = rows.filter(function (r) { return r.id === id; })[0];
+      if (!rec) return;
+      signedUrl(rec.photo_path).then(function (url) {
+        if (!url) { node.textContent = 'مفيش'; return; }
+        node.innerHTML = '<img alt="صورة ' + esc(rec.guard && rec.guard.name ? rec.guard.name : '') + '" src="' + esc(url) + '" loading="lazy">';
+      });
+      node.addEventListener('click', function () { openRecord(rec); });
+      node.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openRecord(rec); }
+      });
+    });
+  }
+
+  function openRecord(rec) {
+    var name = (rec.guard && rec.guard.name) || '';
+    el('modal-title').textContent = name + ' · ' + (rec.kind === 'in' ? 'حضور' : 'انصراف');
+    el('modal-when').textContent = fmtTime(rec.at) + ' · ' + fmtDayLong(new Date(rec.at));
+    var photo = el('modal-photo');
+    photo.removeAttribute('src');
+    photo.alt = 'صورة ' + name;
+    signedUrl(rec.photo_path).then(function (url) {
+      if (url) photo.src = url;
+      else el('modal-photo-wrap').textContent = 'الصورة مش متاحة دلوقتي';
+    });
+    var placeTxt = rec.place || '';
+    if (rec.lat != null && rec.lng != null) {
+      placeTxt = (placeTxt ? placeTxt + ' · ' : '') +
+        (+rec.lat).toFixed(5) + ', ' + (+rec.lng).toFixed(5) +
+        (rec.accuracy ? ' (±' + Math.round(rec.accuracy) + ' م)' : '');
+      var a = el('modal-map');
+      a.href = 'https://www.google.com/maps?q=' + rec.lat + ',' + rec.lng;
+      a.hidden = false;
+    } else {
+      placeTxt = 'المكان مش متسجل — الجهاز كان قافل الموقع.';
+      el('modal-map').hidden = true;
+    }
+    el('modal-place').textContent = placeTxt;
+    el('modal').hidden = false;
+  }
+
+  function closeRecord() {
+    el('modal').hidden = true;
+    el('modal-photo').removeAttribute('src');
+  }
+
+  function loadNow() {
+    var list = el('present-list');
+    if (!guardsAll.length) {
+      list.innerHTML = '<p class="msg">جارٍ التحميل…</p>';
+      return loadAllGuards().then(loadNow).catch(function () {
+        list.innerHTML = '';
+        setMsg(el('now-msg'), 'مش قادرين نجيب الأسماء دلوقتي. جرّب تحديث.', 'msg--err');
+      });
+    }
+    list.innerHTML = '<p class="msg">جارٍ التحميل…</p>';
+    var sNo = shiftNo();
+    var sStart = shiftStartAt(sNo);
+    var from = new Date(sStart.getTime() - 6 * 3600 * 1000);
+
+    return recordQuery(from.toISOString(), new Date(Date.now() + 5 * 60 * 1000).toISOString())
+      .then(function (rows) {
+        rows = Array.isArray(rows) ? rows : [];
+        var byGuard = {};
+        rows.forEach(function (r) { (byGuard[r.guard_id] = byGuard[r.guard_id] || []).push(r); });
+
+        var shiftGuards = guardsAll.filter(function (g) { return g.active && (+g.shift === sNo); });
+        var arrived = [], missing = [], others = [];
+
+        shiftGuards.forEach(function (g) {
+          var rs = byGuard[g.id] || [];
+          var inRec = null;
+          for (var i = rs.length - 1; i >= 0; i--) {
+            if (rs[i].kind === 'in' && new Date(rs[i].at) >= sStart) { inRec = rs[i]; break; }
+          }
+          if (inRec) arrived.push({ g: g, rec: inRec, late: lateMin(sNo, inRec.at) });
+          else missing.push(g);
+        });
+
+        Object.keys(byGuard).forEach(function (id) {
+          var g = guardsAll.filter(function (x) { return x.id === id; })[0];
+          if (!g || !g.active || +g.shift === sNo) return;
+          if (byGuard[id][0].kind === 'in') others.push({ g: g, rec: byGuard[id][0] });
+        });
+
+        arrived.sort(function (a, b) { return new Date(a.rec.at) - new Date(b.rec.at); });
+        var lateCount = arrived.filter(function (a) { return a.late > 0; }).length;
+
+        el('now-shift').innerHTML =
+          '<div class="sh-title">الشفت الحالي</div>' +
+          '<div class="sh-name">' + esc(SHIFTS[sNo].label) + '</div>' +
+          '<div class="sh-title">من ' + esc(fmtTime(sStart.toISOString())) + ' لـ ' +
+          esc(fmtTime(shiftEndAt(sNo).toISOString())) + '</div>';
+
+        el('now-stats').innerHTML = statHtml([
+          { num: shiftGuards.length, label: 'مطلوبين في الشفت' },
+          { num: arrived.length, label: 'وصلوا' },
+          { num: lateCount, label: 'وصلوا متأخر' },
+          { num: missing.length, label: 'لسه مجابوش' }
+        ]);
+
+        var html = '';
+
+        if (!shiftGuards.length) {
+          html = '<p class="msg">مفيش أسماء متسجلة على الشفت ده. حدّد شفت كل اسم من قسم «الأسماء».</p>';
+        } else {
+          html += arrived.map(function (a) {
+            var rec = a.rec;
+            var tag = a.late > 0
+              ? '<span class="tag tag--late">متأخر ' + a.late + ' دقيقة</span>'
+              : '<span class="tag tag--in">وصل في المعاد</span>';
+            return '<div class="row-card">' + thumbHtml(rec) +
+              '<div><div class="row-name">' + esc(a.g.name) + '</div>' +
+              '<div class="row-meta">' + tag + esc(fmtTime(rec.at)) + '</div>' +
+              '<div class="row-meta">' + esc(rec.place || (rec.lat != null ? 'مكان متسجل بالإحداثيات' : 'المكان مش متسجل')) + '</div></div>' +
+              '<div class="row-acts"><button class="row-btn" data-open="' + esc(rec.id) + '">الصورة</button></div></div>';
+          }).join('');
+
+          html += missing.map(function (g) {
+            var mins = Math.round((Date.now() - sStart.getTime()) / 60000);
+            var late = mins > GRACE_MIN ? mins : 0;
+            var tag = late
+              ? '<span class="tag tag--late">متأخر ' + late + ' دقيقة</span>'
+              : '<span class="tag tag--warn">في وقت السماح</span>';
+            return '<div class="row-card row-card--missing">' +
+              '<div class="row-thumb row-thumb--none" aria-hidden="true">؟</div>' +
+              '<div><div class="row-name">' + esc(g.name) + '</div>' +
+              '<div class="row-meta">' + tag + 'لسه مجابش</div></div>' +
+              '<div class="row-acts"></div></div>';
+          }).join('');
+        }
+
+        if (others.length) {
+          html += '<div class="others-head">من شفت تاني ولسه موجودين</div>' +
+            others.map(function (o) {
+              var short = SHIFTS[+o.g.shift] ? SHIFTS[+o.g.shift].short : '';
+              return '<div class="row-card">' + thumbHtml(o.rec) +
+                '<div><div class="row-name">' + esc(o.g.name) + '</div>' +
+                '<div class="row-meta"><span class="tag tag--warn">شفت ' + esc(short) + '</span>من ' +
+                esc(fmtTime(o.rec.at)) + '</div></div>' +
+                '<div class="row-acts"><button class="row-btn" data-open="' + esc(o.rec.id) + '">الصورة</button></div></div>';
+            }).join('');
+        }
+
+        list.innerHTML = html;
+
+        Array.prototype.forEach.call(list.querySelectorAll('[data-open]'), function (b) {
+          b.addEventListener('click', function () {
+            var id = b.getAttribute('data-open');
+            var rec = rows.filter(function (r) { return r.id === id; })[0];
+            if (rec) openRecord(rec);
+          });
+        });
+        paintThumbs(list, rows);
+        setMsg(el('now-msg'), '');
+      })
+      .catch(function () {
+        list.innerHTML = '';
+        setMsg(el('now-msg'), 'مش قادرين نجيب السجل دلوقتي. جرّب تحديث.', 'msg--err');
+      });
+  }
+
+  function isToday(iso) {
+    var p = tzParts(new Date(iso));
+    var n = cairoNow();
+    return (+p.year === n.y && +p.month === n.m && +p.day === n.d);
+  }
+
+  function loadDay(dateStr) {
+    var parts = String(dateStr).split('-');
+    var y = +parts[0], m = +parts[1], d = +parts[2];
+    var b = dayBounds(y, m, d);
+    var list = el('day-list');
+    list.innerHTML = '<p class="msg">جارٍ التحميل…</p>';
+    return recordQuery(b.start.toISOString(), b.end.toISOString())
+      .then(function (rows) {
+        rows = Array.isArray(rows) ? rows : [];
+        var groups = groupByGuard(rows);
+        var arrived = 0, leftCount = 0;
+        var html = groups.map(function (g) {
+          var ins = g.rows.filter(function (r) { return r.kind === 'in'; });
+          var outs = g.rows.filter(function (r) { return r.kind === 'out'; });
+          var firstIn = ins.length ? ins[ins.length - 1] : null;
+          var lastOut = outs.length ? outs[0] : null;
+          if (firstIn) arrived++;
+          if (lastOut) leftCount++;
+          var stillIn = g.rows[0].kind === 'in';
+          var tag = stillIn
+            ? '<span class="tag tag--in">لسه موجود</span>'
+            : (lastOut ? '<span class="tag tag--out">مشي</span>' : '');
+          var sh = +g.rows[0].shift || 1;
+          var bits = [];
+          bits.push('شفت ' + (SHIFTS[sh] ? SHIFTS[sh].short : ''));
+          if (firstIn) {
+            var lm = lateMin(sh, firstIn.at);
+            var ea = earlyArrMin(sh, firstIn.at);
+            bits.push('حضور ' + fmtTime(firstIn.at) +
+              (lm ? ' (متأخر ' + lm + 'د)' : (ea ? ' (قبل المعاد ' + ea + 'د)' : '')));
+          }
+          if (lastOut) {
+            var em = earlyMin(sh, lastOut.at);
+            bits.push('انصراف ' + fmtTime(lastOut.at) + (em ? ' (مشي بدري ' + em + 'د)' : ''));
+          }
+          if (!firstIn) bits.push('مفيش حضور متسجل');
+          var thumbRec = firstIn || g.rows[0];
+          return '<div class="row-card">' + thumbHtml(thumbRec) +
+            '<div><div class="row-name">' + esc(g.name) + '</div>' +
+            '<div class="row-meta">' + tag + esc(bits.join(' · ')) + '</div>' +
+            '<div class="row-meta">' + esc((thumbRec.place) || (thumbRec.lat != null ? 'مكان متسجل بالإحداثيات' : 'المكان مش متسجل')) + '</div></div>' +
+            '<div class="row-acts">' +
+            '<button class="row-btn" data-open="' + esc(thumbRec.id) + '">الصورة</button>' +
+            (lastOut ? '<button class="row-btn" data-open="' + esc(lastOut.id) + '">الانصراف</button>' : '') +
+            '</div></div>';
+        }).join('');
+
+        el('day-stats').innerHTML = statHtml([
+          { num: arrived, label: 'سجلوا حضور' },
+          { num: leftCount, label: 'سجلوا انصراف' },
+          { num: Math.max(0, (guardsAll.length || 0) - arrived), label: 'مفيش لهم تسجيل' }
+        ]);
+
+        list.innerHTML = html || '<p class="msg">مفيش أي تسجيل في اليوم ده.</p>';
+        Array.prototype.forEach.call(list.querySelectorAll('[data-open]'), function (b) {
+          b.addEventListener('click', function () {
+            var id = b.getAttribute('data-open');
+            var rec = rows.filter(function (r) { return r.id === id; })[0];
+            if (rec) openRecord(rec);
+          });
+        });
+        paintThumbs(list, rows);
+        setMsg(el('day-msg'), '');
+      })
+      .catch(function () {
+        list.innerHTML = '';
+        setMsg(el('day-msg'), 'مش قادرين نجيب سجل اليوم ده. جرّب تاني.', 'msg--err');
+      });
+  }
+
+  /* ---------------------------------------------------------- admin: names */
+
+  var guardsAll = [];
+
+  function loadAllGuards() {
+    return api('/rest/v1/att_guards?select=id,name,active,sort,shift,phone,photo_path&pending=eq.false&order=sort.asc,name.asc', { token: token() })
+      .then(function (rows) {
+        guardsAll = Array.isArray(rows) ? rows : [];
+        renderNames();
+        return guardsAll;
+      });
+  }
+
+  function renderNames() {
+    var list = el('names-list');
+    if (!guardsAll.length) {
+      list.innerHTML = '<li class="msg">مفيش أسماء لسه. ضيف الأسماء من الفوق.</li>';
+      return;
+    }
+    list.innerHTML = guardsAll.map(function (g) {
+      return '<li class="name-row' + (g.active ? '' : ' is-off') + '">' +
+        '<span class="nm">' + esc(g.name) + (g.active ? '' : '<small>مش ظاهر للأمن</small>') + '</span>' +
+        '<span class="row-acts">' +
+        '<button class="row-btn" data-file="' + esc(g.id) + '">الملف</button>' +
+        '<select class="shift-select" data-shift="' + esc(g.id) + '" aria-label="شفت الاسم">' +
+        [1, 2, 3].map(function (k) {
+          return '<option value="' + k + '"' + (+g.shift === k ? ' selected' : '') + '>' +
+            esc(SHIFTS[k].short) + '</option>';
+        }).join('') + '</select>' +
+        '<button class="row-btn" data-rename="' + esc(g.id) + '">غيّر الاسم</button>' +
+        (g.active
+          ? '<button class="row-btn" data-off="' + esc(g.id) + '">شيله</button>'
+          : '<button class="row-btn" data-on="' + esc(g.id) + '">رجّعه</button>') +
+        '</span></li>';
+    }).join('');
+
+    Array.prototype.forEach.call(list.querySelectorAll('[data-file]'), function (b) {
+      b.addEventListener('click', function () { openGuardFile(b.getAttribute('data-file')); });
+    });
+
+    Array.prototype.forEach.call(list.querySelectorAll('[data-shift]'), function (sel) {
+      sel.addEventListener('change', function () {
+        var id = sel.getAttribute('data-shift');
+        patchGuard(id, { shift: +sel.value }).then(function () {
+          setMsg(el('names-msg'), 'تم تغيير الشفت.', 'msg--ok');
+          return loadAllGuards();
+        }).catch(function () {
+          setMsg(el('names-msg'), 'تعذّر تغيير الشفت. جرّب تاني.', 'msg--err');
+          return loadAllGuards();
+        });
+      });
+    });
+
+    Array.prototype.forEach.call(list.querySelectorAll('[data-rename]'), function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-rename');
+        var g = guardsAll.filter(function (x) { return x.id === id; })[0];
+        var name = window.prompt('الاسم الجديد:', g ? g.name : '');
+        if (name == null) return;
+        name = name.trim();
+        if (name.length < 2) { setMsg(el('names-msg'), 'الاسم قصير جداً.', 'msg--err'); return; }
+        patchGuard(id, { name: name }).then(function () {
+          setMsg(el('names-msg'), 'تم تغيير الاسم.', 'msg--ok');
+          return loadAllGuards();
+        }).catch(function () { setMsg(el('names-msg'), 'تعذّر تغيير الاسم. جرّب تاني.', 'msg--err'); });
+      });
+    });
+    Array.prototype.forEach.call(list.querySelectorAll('[data-off]'), function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-off');
+        if (!window.confirm('الاسم هيختفي من قائمة الأمن. السجلات القديمة بتفضل موجودة. نكمل؟')) return;
+        patchGuard(id, { active: false }).then(function () {
+          setMsg(el('names-msg'), 'الاسم اتشال من القائمة.', 'msg--ok');
+          return loadAllGuards();
+        }).catch(function () { setMsg(el('names-msg'), 'تعذّر شيل الاسم. جرّب تاني.', 'msg--err'); });
+      });
+    });
+    Array.prototype.forEach.call(list.querySelectorAll('[data-on]'), function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-on');
+        patchGuard(id, { active: true }).then(function () {
+          setMsg(el('names-msg'), 'الاسم رجع للقائمة.', 'msg--ok');
+          return loadAllGuards();
+        }).catch(function () { setMsg(el('names-msg'), 'تعذّر رجوع الاسم. جرّب تاني.', 'msg--err'); });
+      });
+    });
+  }
+
+  function patchGuard(id, patch) {
+    return validSession().then(function (s) {
+      if (!s) throw new Error('SIGNED_OUT');
+      return api('/rest/v1/att_guards?id=eq.' + encodeURIComponent(id), {
+        method: 'PATCH',
+        token: s.access_token,
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify(patch)
+      });
+    });
+  }
+
+  function addNames() {
+    var raw = (el('add-names').value || '').split('\n');
+    var rowsIn = raw.map(function (line) {
+      var t = line.replace(/[\u200B-\u200F]/g, '').trim();
+      if (!t) return null;
+      var shift = 1;
+      var m = t.match(/^(.*?)[\s]*[,،\-–]+[\s]*([123])\s*$/);
+      if (m) { t = m[1].trim(); shift = +m[2]; }
+      if (t.length < 2 || t.length > 60) return null;
+      return { name: t, shift: shift };
+    }).filter(Boolean);
+
+    var seen = {};
+    rowsIn = rowsIn.filter(function (r) {
+      var k = norm(r.name);
+      if (seen[k]) return false;
+      seen[k] = 1;
+      return true;
+    });
+    if (!rowsIn.length) {
+      setMsg(el('add-msg'), 'اكتب اسم واحد على الأقل (حرفين أو أكتر).', 'msg--err');
+      return;
+    }
+    var existing = {};
+    guardsAll.forEach(function (g) { existing[norm(g.name)] = 1; });
+    var fresh = rowsIn.filter(function (r) { return !existing[norm(r.name)]; });
+    if (!fresh.length) {
+      setMsg(el('add-msg'), 'الأسماء دي كلها موجودة بالفعل.', 'msg--err');
+      return;
+    }
+    var btn = el('add-btn');
+    btn.disabled = true;
+    validSession().then(function (s) {
+      if (!s) throw new Error('SIGNED_OUT');
+      return api('/rest/v1/att_guards', {
+        method: 'POST',
+        token: s.access_token,
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify(fresh)
+      });
+    }).then(function () {
+      btn.disabled = false;
+      el('add-names').value = '';
+      setMsg(el('add-msg'), 'تمت إضافة ' + fresh.length + ' اسم.', 'msg--ok');
+      return loadAllGuards();
+    }).catch(function () {
+      btn.disabled = false;
+      setMsg(el('add-msg'), 'تعذّر إضافة الأسماء. جرّب تاني.', 'msg--err');
+    });
+  }
+
+  function changePin() {
+    var a = (el('pin-new').value || '').trim();
+    var b = (el('pin-new2').value || '').trim();
+    if (!/^[0-9]{6}$/.test(a)) { setMsg(el('pin-msg'), 'الرقم لازم يكون 6 أرقام بالظبط.', 'msg--err'); return; }
+    if (a !== b) { setMsg(el('pin-msg'), 'الرقمين مش زي بعض.', 'msg--err'); return; }
+    el('pin-save').disabled = true;
+    validSession().then(function (s) {
+      if (!s) throw new Error('SIGNED_OUT');
+      return fetch(SB_URL + '/auth/v1/user', {
+        method: 'PUT',
+        headers: { apikey: SB_KEY, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: a, data: { has_pin: true } })
+      }).then(function (r) { if (!r.ok) throw new Error('PIN'); });
+    }).then(function () {
+      el('pin-save').disabled = false;
+      el('pin-new').value = '';
+      el('pin-new2').value = '';
+      setMsg(el('pin-msg'), 'تم تغيير الرقم. استخدمه المرة الجاية.', 'msg--ok');
+    }).catch(function () {
+      el('pin-save').disabled = false;
+      setMsg(el('pin-msg'), 'تعذّر تغيير الرقم. جرّب رقماً تاني.', 'msg--err');
+    });
+  }
+
+  /* ------------------------------------------------------------ admin UI */
+
+  function openAdminTab(name) {
+    if (name === 'names' && myRole !== 'manager') name = 'now';
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) {
+      var on = t.getAttribute('data-tab') === name;
+      t.classList.toggle('is-on', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    ['now', 'day', 'names', 'more'].forEach(function (k) {
+      var p = el('tab-' + k);
+      if (p) p.hidden = (k !== name);
+    });
+    if (name === 'now') loadNow();
+    if (name === 'day') loadDay(dayDate || dateInputValue(new Date()));
+    if (name === 'names') { loadAllGuards(); loadPending(); }
+  }
+
+  function enterAdmin() {
+    el('admin-who').textContent = (session && session.email) || '';
+    dayDate = dateInputValue(new Date());
+    el('day-input').value = dayDate;
+    show('screen-admin');
+    var manager = myRole === 'manager';
+    var namesTab = document.querySelector('[data-tab="names"]');
+    if (namesTab) namesTab.hidden = !manager;
+    if (el('card-theme')) el('card-theme').hidden = !manager;
+    if (el('card-cover')) el('card-cover').hidden = !manager;
+    if (el('card-staff')) el('card-staff').hidden = !manager;
+    loadAllGuards().catch(function () {});
+    if (manager && el('staff-list')) loadStaff().catch(function () {});
+    openAdminTab('now');
+  }
+
+  function tryEnterAdmin() {
+    readSession();
+    validSession().then(function (s) {
+      if (!s) { openLogin(); return; }
+      return rpc('att_role', {}, s.access_token).then(function (role) {
+        if (role === 'manager' || role === 'hr') { myRole = role; enterAdmin(); }
+        else {
+          storeSession(null);
+          openLogin('الحساب ده مش مسموح له يدخل هنا.');
+        }
+      });
+    }).catch(function () { openLogin(); });
+  }
+
+  function openLogin(msgText) {
+    var mail = DEFAULT_EMAIL;
+    try { mail = localStorage.getItem(EMAIL_KEY) || DEFAULT_EMAIL; } catch (e) {}
+    el('login-email').value = mail;
+    el('login-pin').value = '';
+    setMsg(el('login-msg'), msgText || '');
+    show('screen-login');
+    el('login-pin').focus({ preventScroll: true });
+  }
+
+  function doLogin() {
+    var mail = (el('login-email').value || '').trim().toLowerCase();
+    var pin = (el('login-pin').value || '').trim();
+    setMsg(el('login-msg'), '');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) { setMsg(el('login-msg'), 'اكتب البريد الإلكتروني.', 'msg--err'); return; }
+    if (!/^[0-9]{6}$/.test(pin)) { setMsg(el('login-msg'), 'الرقم لازم يكون 6 أرقام.', 'msg--err'); return; }
+    el('login-btn').disabled = true;
+    signIn(mail, pin).then(function (s) {
+      return rpc('att_role', {}, s.access_token).then(function (role) {
+        if (role === 'manager' || role === 'hr') { myRole = role; return true; }
+        storeSession(null);
+        throw new Error('NOT_ADMIN');
+      });
+    }).then(function () {
+      el('login-btn').disabled = false;
+      enterAdmin();
+    }).catch(function (e) {
+      el('login-btn').disabled = false;
+      var m = String(e && e.message);
+      if (m === 'THROTTLED') setMsg(el('login-msg'), 'محاولات كتير في وقت قصير. استنى شوية وجرّب تاني.', 'msg--err');
+      else if (m === 'NOT_ADMIN') setMsg(el('login-msg'), 'الحساب ده مش مسؤول عن الحضور.', 'msg--err');
+      else setMsg(el('login-msg'), 'البريد أو الرقم مش صح. جرّب تاني.', 'msg--err');
+    });
+  }
+
+  /* --------------------------------------------------------------- theme */
+
+  function themeNow() {
+    return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  }
+
+  function applyTheme(mode) {
+    if (mode === 'light') document.documentElement.setAttribute('data-theme', 'light');
+    else document.documentElement.removeAttribute('data-theme');
+    try { localStorage.setItem('att-theme', mode); } catch (e) {}
+    var b = el('theme-toggle');
+    if (b) b.textContent = mode === 'light' ? 'خلّيه غامق' : 'خلّيه فاتح';
+  }
+
+  function loadTheme() {
+    return api('/rest/v1/att_settings?key=eq.theme&select=value')
+      .then(function (rows) {
+        var v = rows && rows.length ? rows[0].value : null;
+        if (v === 'light' || v === 'dark') applyTheme(v);
+      })
+      .catch(function () {});
+  }
+
+  function saveTheme(mode) {
+    return validSession().then(function (s) {
+      if (!s) throw new Error('SIGNED_OUT');
+      return api('/rest/v1/att_settings', {
+        method: 'POST',
+        token: s.access_token,
+        headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+        body: JSON.stringify([{ key: 'theme', value: mode }])
+      });
+    });
+  }
+
+  /* --------------------------------------------------------------- cover */
+
+  var DEFAULT_COVER = 'logo-full.png';
+
+  function applyCover(url) {
+    var img = el('hero-img');
+    var fig = el('hero');
+    if (img) img.src = url || DEFAULT_COVER;
+    if (fig) {
+      fig.hidden = false;
+      fig.className = 'hero ' + (url ? 'hero--photo' : 'hero--logo');
+    }
+    var prev = el('cover-preview');
+    if (prev) prev.innerHTML = url
+      ? '<img alt="صورة الغلاف" src="' + esc(url) + '">'
+      : 'مفيش صورة غلاف دلوقتي';
+  }
+
+  function loadCover() {
+    return api('/rest/v1/att_settings?key=eq.cover_url&select=value')
+      .then(function (rows) {
+        var v = rows && rows.length ? rows[0].value : null;
+        applyCover(v || null);
+      })
+      .catch(function () {});
+  }
+
+  function saveCover(url) {
+    return validSession().then(function (s) {
+      if (!s) throw new Error('SIGNED_OUT');
+      return api('/rest/v1/att_settings', {
+        method: 'POST',
+        token: s.access_token,
+        headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+        body: JSON.stringify([{ key: 'cover_url', value: url || '' }])
+      });
+    });
+  }
+
+  function uploadCover(file) {
+    if (!file || myRole !== 'manager') return;
+    setMsg(el('cover-msg'), 'جارٍ رفع الصورة…');
+    compressImage(file, 1600, function (blob) {
+      if (!blob) { setMsg(el('cover-msg'), 'مش قادرين نقرا الصورة دي.', 'msg--err'); return; }
+      var name = 'cover-' + Date.now() + '.jpg';
+      fetch(SB_URL + '/storage/v1/object/att-covers/' + name, {
+        method: 'POST',
+        headers: {
+          apikey: SB_KEY,
+          Authorization: 'Bearer ' + token(),
+          'Content-Type': 'image/jpeg',
+          'x-upsert': 'true'
+        },
+        body: blob
+      }).then(function (r) {
+        if (!r.ok) throw new Error('UP');
+        var url = SB_URL + '/storage/v1/object/public/att-covers/' + name;
+        return saveCover(url).then(function () { return url; });
+      }).then(function (url) {
+        applyCover(url);
+        setMsg(el('cover-msg'), 'تم تغيير الصورة.', 'msg--ok');
+      }).catch(function () {
+        setMsg(el('cover-msg'), 'تعذّر رفع الصورة. جرّب صورة أصغر.', 'msg--err');
+      });
+    });
+  }
+
+  /* ---------------------------------------------------------- guard file */
+
+  function compressImage(file, maxSide, cb) {
+    var img = new Image();
+    var url = URL.createObjectURL(file);
+    img.onload = function () {
+      var scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+      var c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * scale);
+      c.height = Math.round(img.naturalHeight * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      canvasToBlob(c, cb);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); cb(null); };
+    img.src = url;
+  }
+
+  function makeAvatar(blob) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(blob);
+      var img = new Image();
+      img.onload = function () {
+        var side = Math.min(img.naturalWidth, img.naturalHeight);
+        var sx = (img.naturalWidth - side) / 2;
+        var sy = (img.naturalHeight - side) / 2;
+        var c = document.createElement('canvas');
+        c.width = 260;
+        c.height = 260;
+        c.getContext('2d').drawImage(img, sx, sy, side, side, 0, 0, 260, 260);
+        URL.revokeObjectURL(url);
+        canvasToBlob(c, function (out) { resolve(out || null); });
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); resolve(null); };
+      img.src = url;
+    });
+  }
+
+  function openGuardFile(id) {
+    var g = guardsAll.filter(function (x) { return x.id === id; })[0];
+    if (!g) return;
+    gfileId = id;
+    var manager = myRole === 'manager';
+
+    el('gfile-name').textContent = g.name;
+    el('gfile-shift').textContent = 'شفت ' + SHIFTS[+g.shift || 1].label;
+    el('gfile-phone').value = g.phone || '';
+    el('gfile-shift-sel').value = String(+g.shift || 1);
+    el('gfile-photo').innerHTML = esc((g.name || '؟').charAt(0));
+    el('gfile-recent').innerHTML = '<p class="msg">جارٍ التحميل…</p>';
+    setMsg(el('gfile-msg'), '');
+    el('gfile-save').hidden = !manager;
+    el('gfile-photo-btn').hidden = !manager;
+    el('gfile-phone').disabled = !manager;
+    el('gfile-shift-sel').disabled = !manager;
+    el('gmodal').hidden = false;
+
+    if (g.photo_path) {
+      signedUrl(g.photo_path).then(function (u) {
+        if (u) el('gfile-photo').innerHTML = '<img alt="صورة ' + esc(g.name) + '" src="' + esc(u) + '">';
+      });
+    }
+
+    api('/rest/v1/att_records?select=id,kind,at,place,shift&guard_id=eq.' + encodeURIComponent(id) +
+        '&order=at.desc&limit=25', { token: token() })
+      .then(function (rows) {
+        rows = Array.isArray(rows) ? rows : [];
+        if (!rows.length) {
+          el('gfile-recent').innerHTML = '<p class="msg">مفيش تسجيلات لسه للشخص ده.</p>';
+          return;
+        }
+        el('gfile-recent').innerHTML = rows.map(function (r) {
+          var sh = +r.shift || 1;
+          var note = '';
+          if (r.kind === 'in') {
+            var lm = lateMin(sh, r.at);
+            var ea2 = earlyArrMin(sh, r.at);
+            note = lm ? ' · متأخر ' + lm + ' دقيقة' : (ea2 ? ' · قبل المعاد ' + ea2 + ' دقيقة' : '');
+          } else {
+            var em = earlyMin(sh, r.at);
+            note = em ? ' · مشي بدري ' + em + ' دقيقة' : '';
+          }
+          return '<div class="gfile-rec"><span><b>' + (r.kind === 'in' ? 'حضور' : 'انصراف') + '</b> ' +
+            esc(fmtDayShort(r.at)) + ' · ' + esc(fmtTime(r.at)) + esc(note) + '</span>' +
+            '<span>' + esc(r.place || (r.lat != null ? 'إحداثيات' : '—')) + '</span></div>';
+        }).join('');
+      })
+      .catch(function () {
+        el('gfile-recent').innerHTML = '<p class="msg">مش قادرين نجيب السجل.</p>';
+      });
+  }
+
+  function saveGuardFile() {
+    if (!gfileId || myRole !== 'manager') return;
+    var phone = (el('gfile-phone').value || '').trim();
+    var shift = +el('gfile-shift-sel').value;
+    setMsg(el('gfile-msg'), 'جارٍ الحفظ…');
+    patchGuard(gfileId, { phone: phone || null, shift: shift }).then(function () {
+      setMsg(el('gfile-msg'), 'تم الحفظ.', 'msg--ok');
+      return loadAllGuards();
+    }).catch(function () {
+      setMsg(el('gfile-msg'), 'تعذّر الحفظ. جرّب تاني.', 'msg--err');
+    });
+  }
+
+  function uploadGuardPhoto(file) {
+    if (!file || !gfileId || myRole !== 'manager') return;
+    setMsg(el('gfile-msg'), 'جارٍ رفع الصورة…');
+    compressImage(file, 720, function (blob) {
+      if (!blob) { setMsg(el('gfile-msg'), 'مش قادرين نقرا الصورة دي.', 'msg--err'); return; }
+      var path = 'p/' + gfileId + '/' + Date.now() + '.jpg';
+      fetch(SB_URL + '/storage/v1/object/att-photos/' + path, {
+        method: 'POST',
+        headers: {
+          apikey: SB_KEY,
+          Authorization: 'Bearer ' + token(),
+          'Content-Type': 'image/jpeg',
+          'x-upsert': 'true'
+        },
+        body: blob
+      }).then(function (r) {
+        if (!r.ok) throw new Error('UP');
+        return patchGuard(gfileId, { photo_path: path });
+      }).then(function () {
+        return signedUrl(path);
+      }).then(function (u) {
+        if (u) el('gfile-photo').innerHTML = '<img alt="" src="' + esc(u) + '">';
+        setMsg(el('gfile-msg'), 'تم تغيير الصورة.', 'msg--ok');
+        return loadAllGuards();
+      }).catch(function () {
+        setMsg(el('gfile-msg'), 'تعذّر رفع الصورة. جرّب صورة أصغر.', 'msg--err');
+      });
+    });
+  }
+
+  /* --------------------------------------------------------------- staff */
+
+  function loadStaff() {
+    var list = el('staff-list');
+    if (!list) return Promise.resolve();
+    list.innerHTML = '<li class="msg">جارٍ التحميل…</li>';
+    return api('/rest/v1/att_staff?select=user_id,role,display_name,email&order=created_at.asc', { token: token() })
+      .then(function (rows) {
+        rows = Array.isArray(rows) ? rows : [];
+        if (!rows.length) {
+          list.innerHTML = '<li class="msg">مفيش حد متسجل.</li>';
+          return;
+        }
+        list.innerHTML = rows.map(function (s) {
+          var role = s.role === 'manager' ? 'مدير' : 'موارد بشرية';
+          var mine = session && session.email && s.email &&
+            s.email.toLowerCase() === String(session.email).toLowerCase();
+          return '<li class="name-row"><span class="nm">' + esc(s.display_name || s.email) +
+            '<small>' + esc(s.email || '') + ' · ' + esc(role) + (mine ? ' · انت' : '') + '</small></span>' +
+            '<span class="row-acts">' +
+            (mine ? '' : '<button class="row-btn" data-staff-del="' + esc(s.user_id) + '">شيله</button>') +
+            '</span></li>';
+        }).join('');
+
+        Array.prototype.forEach.call(list.querySelectorAll('[data-staff-del]'), function (b) {
+          b.addEventListener('click', function () {
+            if (!window.confirm('هيتمنع من الدخول على اللوحة. نكمل؟')) return;
+            rpc('att_remove_staff', { p_user: b.getAttribute('data-staff-del') }, token())
+              .then(function () {
+                setMsg(el('staff-msg'), 'اتشال من اللوحة.', 'msg--ok');
+                return loadStaff();
+              })
+              .catch(function () {
+                setMsg(el('staff-msg'), 'تعذّر شيله. جرّب تاني.', 'msg--err');
+              });
+          });
+        });
+      })
+      .catch(function () { list.innerHTML = '<li class="msg">مش قادرين نجيب القائمة.</li>'; });
+  }
+
+  function addStaff() {
+    var name = (el('st-name').value || '').trim();
+    var email = (el('st-email').value || '').trim().toLowerCase();
+    var role = el('st-role').value;
+    var pin = (el('st-pin').value || '').trim();
+    setMsg(el('staff-msg'), '');
+    if (name.length < 2) { setMsg(el('staff-msg'), 'اكتب اسم الشخص.', 'msg--err'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setMsg(el('staff-msg'), 'اكتب بريد إلكتروني صح.', 'msg--err'); return; }
+    if (!/^[0-9]{6}$/.test(pin)) { setMsg(el('staff-msg'), 'الرقم السري لازم 6 أرقام.', 'msg--err'); return; }
+    el('st-add').disabled = true;
+    rpc('att_add_staff', { p_email: email, p_name: name, p_pin: pin, p_role: role }, token())
+      .then(function () {
+        el('st-add').disabled = false;
+        el('st-name').value = '';
+        el('st-email').value = '';
+        el('st-pin').value = '';
+        setMsg(el('staff-msg'), 'تم. اديله البريد والرقم السري، وهيدخل من «دخول».', 'msg--ok');
+        return loadStaff();
+      })
+      .catch(function (e) {
+        el('st-add').disabled = false;
+        var m = String(e && e.message);
+        if (m.indexOf('exists') > -1) setMsg(el('staff-msg'), 'البريد ده متسجل قبل كده.', 'msg--err');
+        else if (m.indexOf('bad_email') > -1) setMsg(el('staff-msg'), 'اكتب بريد إلكتروني صح.', 'msg--err');
+        else if (m.indexOf('bad_pin') > -1) setMsg(el('staff-msg'), 'الرقم السري لازم 6 أرقام.', 'msg--err');
+        else setMsg(el('staff-msg'), 'تعذّر إضافة الشخص. جرّب تاني.', 'msg--err');
+      });
+  }
+
+  /* ---------------------------------------------------------------- boot */
+
+  function tickClock() {
+    var n = cairoNow();
+    var d = new Date();
+    var hh = n.hh % 12 === 0 ? 12 : n.hh % 12;
+    var mm = ('0' + n.mm).slice(-2);
+    el('head-clock').textContent = WEEK[d.getDay()] + ' ' + n.d + ' ' + MONTH[n.m - 1] +
+      ' · ' + hh + ':' + mm + ' ' + (n.hh >= 12 ? 'م' : 'ص');
+  }
+
+  function boot() {
+    el('foot-year').textContent = String(cairoNow().y);
+    applyTheme(themeNow());
+    loadTheme();
+    loadCover();
+    tickClock();
+    setInterval(tickClock, 30000);
+
+    el('join-cta').addEventListener('click', function () { openJoin(); });
+
+    el('back-list').addEventListener('click', backToList);
+    el('btn-in').addEventListener('click', function () { openCam('in'); });
+    el('btn-out').addEventListener('click', function () { openCam('out'); });
+
+    el('cam-back').addEventListener('click', function () { stopCamera(); show('screen-action'); });
+    el('cam-shoot').addEventListener('click', shoot);
+    el('cam-pick').addEventListener('click', function () { el('cam-file').click(); });
+    el('cam-file').addEventListener('change', function (ev) {
+      var f = ev.target.files && ev.target.files[0];
+      if (f) fromFile(f);
+    });
+    el('cam-retake').addEventListener('click', function () {
+      photoBlob = null;
+      el('cam-still').hidden = true;
+      el('cam-video').hidden = false;
+      el('cam-submit').hidden = true;
+      el('cam-retake').hidden = true;
+      el('cam-shoot').hidden = false;
+      setMsg(el('cam-msg'), '');
+      startCamera();
+    });
+    el('cam-submit').addEventListener('click', submit);
+    el('done-back').addEventListener('click', backToList);
+
+    el('foot-login').addEventListener('click', function (ev) {
+      ev.preventDefault();
+      tryEnterAdmin();
+    });
+    el('login-btn').addEventListener('click', doLogin);
+    el('login-pin').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') doLogin(); });
+    el('login-cancel').addEventListener('click', function () {
+      show('screen-list');
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    });
+
+    el('admin-out').addEventListener('click', function () {
+      storeSession(null);
+      signedCache = {};
+      show('screen-list');
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) {
+      t.addEventListener('click', function () { openAdminTab(t.getAttribute('data-tab')); });
+    });
+
+    el('day-input').addEventListener('change', function () {
+      dayDate = el('day-input').value || dateInputValue(new Date());
+      loadDay(dayDate);
+    });
+    el('day-today').addEventListener('click', function () {
+      dayDate = dateInputValue(new Date());
+      el('day-input').value = dayDate;
+      loadDay(dayDate);
+    });
+
+    el('add-btn').addEventListener('click', addNames);
+    el('st-add').addEventListener('click', addStaff);
+    el('cover-btn').addEventListener('click', function () { el('cover-file').click(); });
+    el('cover-file').addEventListener('change', function (ev) {
+      var f = ev.target.files && ev.target.files[0];
+      if (f) uploadCover(f);
+      ev.target.value = '';
+    });
+    el('cover-clear').addEventListener('click', function () {
+      saveCover('').then(function () {
+        applyCover(null);
+        setMsg(el('cover-msg'), 'اتشالت صورة الغلاف.', 'msg--ok');
+      }).catch(function () {
+        setMsg(el('cover-msg'), 'تعذّر الحفظ. جرّب تاني.', 'msg--err');
+      });
+    });
+    el('theme-toggle').addEventListener('click', function () {
+      var next = themeNow() === 'light' ? 'dark' : 'light';
+      setMsg(el('theme-msg'), 'جارٍ الحفظ…');
+      saveTheme(next).then(function () {
+        applyTheme(next);
+        setMsg(el('theme-msg'), 'تم تغيير اللون.', 'msg--ok');
+      }).catch(function () { setMsg(el('theme-msg'), 'تعذّر تغيير اللون. جرّب تاني.', 'msg--err'); });
+    });
+    el('gmodal-close').addEventListener('click', function () { el('gmodal').hidden = true; });
+    el('gmodal-backdrop').addEventListener('click', function () { el('gmodal').hidden = true; });
+    el('gfile-save').addEventListener('click', saveGuardFile);
+    el('gfile-photo-btn').addEventListener('click', function () { el('gfile-photo-file').click(); });
+    el('gfile-photo-file').addEventListener('change', function (ev) {
+      var f = ev.target.files && ev.target.files[0];
+      if (f) uploadGuardPhoto(f);
+      ev.target.value = '';
+    });
+    el('pin-save').addEventListener('click', changePin);
+
+    el('modal-close').addEventListener('click', closeRecord);
+    el('modal-backdrop').addEventListener('click', closeRecord);
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeRecord(); });
+
+    el('j-cam').addEventListener('click', function () { el('j-file').click(); });
+    el('j-file').addEventListener('change', function (ev) {
+      var f = ev.target.files && ev.target.files[0];
+      if (f) joinPhoto(f);
+      ev.target.value = '';
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#j-shift .shift-opt'), function (b) {
+      b.addEventListener('click', function () {
+        jShift = +b.getAttribute('data-shift');
+        markShiftPick();
+      });
+    });
+    el('j-send').addEventListener('click', joinSend);
+    el('join-done-back').addEventListener('click', function () {
+      try { history.replaceState(null, '', location.pathname); } catch (e) {}
+      show('screen-list');
+    });
+
+    if (location.hash === '#join') { openJoin(); return; }
+    if (location.hash === '#admin') tryEnterAdmin();
+    else { show('screen-list'); }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
