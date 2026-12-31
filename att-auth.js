@@ -61,25 +61,36 @@
     location.reload();
   }, 30000);
 
-  /* 3. The email field starts empty: everyone types their own address. */
+  /* 3. The email field starts empty: everyone types their own address.
+     Only the app's own prefill is cleared, and only while nobody is typing,
+     so whatever the person types stays exactly as typed and the server
+     decides whether that account belongs here. */
+  function clearPrefill() {
+    var mail = document.getElementById('login-email');
+    var scr = document.getElementById('screen-login');
+    if (!mail || !scr || scr.hidden) return;
+    if (document.activeElement === mail) return;
+    var stored = '';
+    try { stored = window.sessionStorage.getItem(EMAIL_KEY) || ''; } catch (e) {}
+    var v = mail.value;
+    if (v && (v === OWNER_EMAIL || v === stored)) mail.value = '';
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     var mail = document.getElementById('login-email');
-    if (mail) {
-      var desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
-      Object.defineProperty(mail, 'value', {
-        configurable: true,
-        get: function () { return desc.get.call(this); },
-        set: function (v) {
-          var stored = '';
-          try { stored = window.sessionStorage.getItem(EMAIL_KEY) || ''; } catch (e) {}
-          desc.set.call(this, (v === OWNER_EMAIL || (v && v === stored)) ? '' : v);
-        }
-      });
-      mail.value = '';
-      mail.setAttribute('placeholder', 'بريدك الإلكتروني');
-    }
+    if (mail) mail.setAttribute('placeholder', 'بريدك الإلكتروني');
     var pin = document.getElementById('login-pin');
     if (pin) pin.setAttribute('placeholder', '••••••');
+
+    var scr = document.getElementById('screen-login');
+    if (scr) {
+      var run = function () {
+        [0, 60, 200, 600].forEach(function (ms) { setTimeout(clearPrefill, ms); });
+      };
+      new MutationObserver(function () { if (!scr.hidden) run(); })
+        .observe(scr, { attributes: true, attributeFilter: ['hidden'] });
+      if (!scr.hidden) run();
+    }
     addChangePinButton();
   });
 
