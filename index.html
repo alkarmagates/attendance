@@ -14,7 +14,7 @@
 <meta property="og:locale" content="ar_EG">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="favicon.svg">
-<link rel="stylesheet" href="styles-v31.css?v=31">
+<link rel="stylesheet" href="styles-v32.css?v=32">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script>try{var t=localStorage.getItem('att-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
@@ -55,6 +55,34 @@
     </section>
 
     <!-- ============================================ 2. حضور / انصراف -->
+
+    <section class="screen" id="screen-pin" hidden>
+      <button class="back" type="button" id="pin-back">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        <span>رجوع للقائمة</span>
+      </button>
+      <div class="guard-card">
+        <p class="guard-eyebrow">انت</p>
+        <p class="guard-name" id="pin-name"></p>
+        <p class="guard-shift" id="pin-title"></p>
+      </div>
+      <div class="pin-dots" id="pin-dots"></div>
+      <div class="pin-pad" id="pin-pad">
+        <button class="pin-key" type="button" data-key="1">1</button>
+        <button class="pin-key" type="button" data-key="2">2</button>
+        <button class="pin-key" type="button" data-key="3">3</button>
+        <button class="pin-key" type="button" data-key="4">4</button>
+        <button class="pin-key" type="button" data-key="5">5</button>
+        <button class="pin-key" type="button" data-key="6">6</button>
+        <button class="pin-key" type="button" data-key="7">7</button>
+        <button class="pin-key" type="button" data-key="8">8</button>
+        <button class="pin-key" type="button" data-key="9">9</button>
+        <button class="pin-key pin-key--ghost" type="button" id="pin-del">مسح</button>
+        <button class="pin-key" type="button" data-key="0">0</button>
+        <span class="pin-key pin-key--ghost" aria-hidden="true"></span>
+      </div>
+      <p class="msg" id="pin-msg" role="status" aria-live="polite"></p>
+    </section>
     <section class="screen" id="screen-action" hidden>
       <button class="back" type="button" id="back-list">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
@@ -81,6 +109,7 @@
       <div class="my-card" id="my-card" hidden></div>
 
       <p class="join-line">عندك ظرف؟ <button class="linklike" type="button" id="req-open">اطلب إذن تأخير أو إجازة</button></p>
+      <p class="join-line"><button class="linklike" type="button" id="guard-out" hidden>خروج من صفحتك</button></p>
       <p class="msg" id="action-msg" role="status" aria-live="polite"></p>
     </section>
 
@@ -561,6 +590,6 @@
 </noscript>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
-<script src="app-v31.js?v=31" defer></script>
+<script src="app-v32.js?v=32" defer></script>
 </body>
 </html>
