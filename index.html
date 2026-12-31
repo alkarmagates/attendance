@@ -14,7 +14,7 @@
 <meta property="og:locale" content="ar_EG">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="favicon.svg">
-<link rel="stylesheet" href="styles-v36.css?v=36">
+<link rel="stylesheet" href="styles-v37.css?v=37">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script>try{var t=localStorage.getItem('att-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
@@ -500,6 +500,17 @@
           <button class="btn" type="button" id="late-toggle">إيقاف التنبيه</button>
           <p class="msg" id="late-toggle-msg" role="status" aria-live="polite"></p>
         </div>
+        <div class="panel-card" id="card-pin-reset" hidden>
+          <h3 class="panel-title">تصفير رقم سري</h3>
+          <p class="panel-hint">اختار الحارس اللي نسي رقمه السري. الرقم بيتشال، وأول ما يفتح التطبيق بيكتب آخر 4 أرقام من موبايله ويختار رقم جديد بنفسه.</p>
+          <label class="field">
+            <span class="field-label">الحارس</span>
+            <select id="pinr-guard" class="shift-select"><option value="">اختار الحارس</option></select>
+          </label>
+          <button class="btn" type="button" id="pinr-go">صفّر الرقم السري</button>
+          <p class="msg" id="pinr-msg" role="status" aria-live="polite"></p>
+          <p class="panel-hint" id="pinr-log"></p>
+        </div>
         <div class="panel-card" id="card-staff" hidden>
           <h3 class="panel-title">المديرين والموارد البشرية</h3>
           <p class="panel-hint">الموارد البشرية بتشوف الحضور والصور والمكان بس، ومش بتعدّل ولا تضيف حاجة. المدير بيعمل كل حاجة.</p>
@@ -579,6 +590,12 @@
       </div>
       <button class="big big--in" type="button" id="gfile-save">حفظ</button>
       <button class="big big--danger" type="button" id="gfile-del" hidden>حذف نهائي</button>
+      <div class="pin-box">
+        <p class="panel-hint">لو نسي رقمه السري: صفّره من هنا. أول ما يفتح التطبيق تاني هيكتب آخر 4 أرقام من موبايله ويختار رقم جديد.</p>
+        <button class="btn" type="button" id="gfile-pin-reset">صفّر الرقم السري</button>
+        <p class="msg" id="gfile-pin-msg" role="status" aria-live="polite"></p>
+        <p class="panel-hint" id="gfile-pin-log"></p>
+      </div>
       <p class="msg" id="gfile-msg" role="status" aria-live="polite"></p>
     </div>
     <div class="gfile-recent" id="gfile-recent"></div>
@@ -598,6 +615,6 @@
 </noscript>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
-<script src="app-v36.js?v=36" defer></script>
+<script src="app-v37.js?v=37" defer></script>
 </body>
 </html>
