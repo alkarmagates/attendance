@@ -115,6 +115,7 @@
           <span class="big-hint">ماشي دلوقتي</span>
         </button>
       </div>
+      <p class="win-line" id="win-line" hidden></p>
       <div class="my-card" id="my-card" hidden></div>
 
       <p class="join-line">عندك ظرف؟ <button class="linklike" type="button" id="req-open">اطلب إذن تأخير أو إجازة</button></p>
@@ -228,6 +229,7 @@
         <h2 class="done-title" id="done-title">تم تسجيل حضورك</h2>
         <p class="done-when" id="done-when"></p>
         <p class="done-place" id="done-place"></p>
+        <p class="done-off" id="done-off" hidden>التسجيل ده بره وقت الشفت — المشرف هيشوفه.</p>
         <div class="done-photo-wrap"><img class="done-photo" id="done-photo" alt="الصورة اللي اتاخدت وقت التسجيل"></div>
         <button class="big big--in" type="button" id="done-back">تمام، ارجع للقائمة</button>
         <p class="done-auto" id="done-auto"></p>
@@ -465,6 +467,21 @@
           <button class="big big--in" type="button" id="grace-save">حفظ</button>
           <p class="msg" id="grace-msg" role="status" aria-live="polite"></p>
         </div>
+        <div class="panel-card" id="card-win" hidden>
+          <h3 class="panel-title">مواعيد الحضور والانصراف</h3>
+          <p class="panel-hint">بتحكم امتى الحارس يقدر يسجل. كل الأرقام بالدقايق، ولو سبتها ٠ الحضور والانصراف مفتوحين طول الوقت زي ما هما. أي تسجيل بره المواعيد بيتسجل ومش بيتشال، وبيتعلم للمشرف.</p>
+          <div class="rep-row">
+            <label class="field"><span class="field-label">الحضور يفتح قبل الشفت بـ</span><input id="win-in-before" type="number" dir="ltr" inputmode="numeric" min="0" max="720" step="5" value="0"></label>
+            <label class="field"><span class="field-label">الحضور يقفل بعد بداية الشفت بـ</span><input id="win-in-after" type="number" dir="ltr" inputmode="numeric" min="0" max="720" step="5" value="0"></label>
+          </div>
+          <div class="rep-row">
+            <label class="field"><span class="field-label">الانصراف يفتح قبل نهاية الشفت بـ</span><input id="win-out-before" type="number" dir="ltr" inputmode="numeric" min="0" max="720" step="5" value="0"></label>
+            <label class="field"><span class="field-label">الانصراف يقفل بعد نهاية الشفت بـ</span><input id="win-out-after" type="number" dir="ltr" inputmode="numeric" min="0" max="720" step="5" value="0"></label>
+          </div>
+          <p class="panel-hint">مثال: لو الانصراف يفتح قبل نهاية الشفت بـ ١٢٠ دقيقة، شفت يخلص ٤ العصر ينفع يسجل انصراف من ٢ الضهر.</p>
+          <button class="big big--in" type="button" id="win-save">حفظ</button>
+          <p class="msg" id="win-msg" role="status" aria-live="polite"></p>
+        </div>
         <div class="panel-card" id="card-site" hidden>
           <h3 class="panel-title">مكان الموقع</h3>
           <p class="panel-hint">حدد مكان الكومباوند والنطاق المسموح. الحارس مايقدرش يسجل حضور أو انصراف إلا وهو جوه النطاق، وبيتقاله بعيد عن المكان بكام متر. لو مش محدد، التسجيل شغال من أي مكان.</p>
@@ -596,6 +613,17 @@
           <option value="2">4 العصر – 12 بالليل</option>
           <option value="3">12 بالليل – 8 الصبح</option>
         </select></label>
+      <label class="field"><span class="field-label">يوم الراحة في الأسبوع</span>
+        <select id="gfile-rest-sel" class="shift-select">
+          <option value="">زي باقي الحراس</option>
+          <option value="6">السبت</option>
+          <option value="0">الأحد</option>
+          <option value="1">الاتنين</option>
+          <option value="2">الثلاثا</option>
+          <option value="3">الأربعا</option>
+          <option value="4">الخميس</option>
+          <option value="5">الجمعة</option>
+        </select></label>
       <div class="gfile-photo-actions">
         <button class="btn btn--small" type="button" id="gfile-photo-btn">صورة الشخص</button>
         <input type="file" id="gfile-photo-file" accept="image/*" hidden>
@@ -626,6 +654,6 @@
   <div class="wrap"><div class="note"><h2>الصفحة تحتاج JavaScript</h2><p>فعّل JavaScript في المتصفح عشان تقدر تسجل حضورك.</p></div></div>
 </noscript>
 
-<script src="app-v45.min.js?v=45" defer></script>
+<script src="app-v46.min.js?v=46" defer></script>
 </body>
 </html>
