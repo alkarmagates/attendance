@@ -22,21 +22,21 @@
   var getItem = Storage.prototype.getItem;
   var removeItem = Storage.prototype.removeItem;
   Storage.prototype.setItem = function (k, v) {
-    if (this === window.localStorage && k === SESSION_KEY) return window.sessionStorage.setItem(k, v);
+    if (this === window.localStorage && (k === SESSION_KEY || k === EMAIL_KEY)) return window.sessionStorage.setItem(k, v);
     return setItem.call(this, k, v);
   };
   Storage.prototype.getItem = function (k) {
-    if (this === window.localStorage && k === SESSION_KEY) return window.sessionStorage.getItem(k);
+    if (this === window.localStorage && (k === SESSION_KEY || k === EMAIL_KEY)) return window.sessionStorage.getItem(k);
     return getItem.call(this, k);
   };
   Storage.prototype.removeItem = function (k) {
-    if (this === window.localStorage && k === SESSION_KEY) {
+    if (this === window.localStorage && (k === SESSION_KEY || k === EMAIL_KEY)) {
       window.sessionStorage.removeItem(k);
       return removeItem.call(this, k);
     }
     return removeItem.call(this, k);
   };
-  try { window.localStorage.removeItem(SESSION_KEY); } catch (e) {}
+  try { window.localStorage.removeItem(SESSION_KEY); window.localStorage.removeItem(EMAIL_KEY); } catch (e) {}
 
   function sessionToken() {
     try {
@@ -69,7 +69,11 @@
       Object.defineProperty(mail, 'value', {
         configurable: true,
         get: function () { return desc.get.call(this); },
-        set: function (v) { desc.set.call(this, v === OWNER_EMAIL ? '' : v); }
+        set: function (v) {
+          var stored = '';
+          try { stored = window.sessionStorage.getItem(EMAIL_KEY) || ''; } catch (e) {}
+          desc.set.call(this, (v === OWNER_EMAIL || (v && v === stored)) ? '' : v);
+        }
       });
       mail.value = '';
       mail.setAttribute('placeholder', 'بريدك الإلكتروني');
@@ -88,6 +92,7 @@
       var body = null;
       try { body = JSON.parse(init.body); } catch (e) {}
       if (body && body.email && body.password) {
+        try { window.sessionStorage.setItem('att-session-email', body.email); } catch (e) {}
         return guard(body.email, body.password).then(function (gate) {
           if (gate && gate.locked) {
             var mins = Math.max(1, Math.ceil((gate.seconds_left || 0) / 60));
@@ -214,6 +219,8 @@
 
     function emailOf() {
       try {
+        var own = window.sessionStorage.getItem('att-session-email');
+        if (own) return own;
         var raw = window.sessionStorage.getItem(SESSION_KEY);
         var s = JSON.parse(raw || '{}');
         return (s && s.email) || (s && s.user && s.user.email) || '';
