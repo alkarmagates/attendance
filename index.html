@@ -16,7 +16,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="favicon.svg">
-<link rel="stylesheet" href="styles-v42.min.css?v=43">
+<link rel="stylesheet" href="styles-v43.min.css?v=43">
 <script>try{var t=localStorage.getItem('att-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
 <body>
@@ -428,6 +428,16 @@
       </div>
 
       <div class="tab-panel" id="tab-more" role="tabpanel" hidden>
+        <div class="panel-card" id="card-report" hidden>
+          <h3 class="panel-title">شيت الحضور الشهري (Excel)</h3>
+          <p class="panel-hint">اختار الشهر والحارس، واضغط الزرار — الملف بينزل على طول ويفتح في Excel. فيه لكل يوم: التاريخ واليوم والشفت ووقت الحضور والانصراف وعدد الساعات، وكمان التأخير والغياب والخصومات.</p>
+          <div class="rep-row">
+            <label class="field"><span class="field-label">الشهر</span><input id="rep-month" type="month" dir="ltr"></label>
+            <label class="field"><span class="field-label">الحارس</span><select id="rep-guard"><option value="">كل الحراس</option></select></label>
+          </div>
+          <button class="big big--in" type="button" id="rep-dl">نزّل الشيت</button>
+          <p class="msg" id="rep-msg" role="status" aria-live="polite"></p>
+        </div>
         <div class="panel-card" id="card-cover" hidden>
           <h3 class="panel-title">صورة الغلاف</h3>
           <p class="panel-hint">الصورة اللي بتبان في أول الصفحة.</p>
@@ -616,6 +626,6 @@
   <div class="wrap"><div class="note"><h2>الصفحة تحتاج JavaScript</h2><p>فعّل JavaScript في المتصفح عشان تقدر تسجل حضورك.</p></div></div>
 </noscript>
 
-<script src="app-v44.min.js?v=44" defer></script>
+<script src="app-v45.min.js?v=45" defer></script>
 </body>
 </html>
