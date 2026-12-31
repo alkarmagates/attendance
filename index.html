@@ -529,6 +529,13 @@
           <button class="btn" type="button" id="late-toggle">إيقاف التنبيه</button>
           <p class="msg" id="late-toggle-msg" role="status" aria-live="polite"></p>
         </div>
+        <div class="panel-card" id="card-adjust" hidden>
+          <h3 class="panel-title">ميعاد الانصراف والحضور</h3>
+          <p class="panel-hint">لو حد خرج قبل ما شفته يخلص، بيتحسب خارج في ميعاد نهاية الشفت — والساعة اللي سجل بيها بتفضل محفوظة وبتظهرلك في ملفه. الحضور بيتسجل بالساعة اللي جه فيها.</p>
+          <button class="btn" type="button" id="adj-out-toggle">لو خرج بدري: بيتحسب في ميعاد نهاية الشفت — شغّال</button>
+          <button class="btn" type="button" id="adj-in-toggle">الحضور: بيتسجل بالساعة اللي جه فيها — متوقف</button>
+          <p class="msg" id="adj-msg" role="status" aria-live="polite"></p>
+        </div>
         <div class="panel-card" id="card-pin-reset" hidden>
           <h3 class="panel-title">تصفير رقم سري</h3>
           <p class="panel-hint">اختار فرد الأمن اللي نسي رقمه السري. الرقم بيتشال، وأول ما يفتح التطبيق بيكتب آخر 4 أرقام من موبايله ويختار رقم جديد بنفسه.</p>
@@ -654,6 +661,6 @@
   <div class="wrap"><div class="note"><h2>الصفحة تحتاج JavaScript</h2><p>فعّل JavaScript في المتصفح عشان تقدر تسجل حضورك.</p></div></div>
 </noscript>
 
-<script src="app-v53.min.js?v=53" defer></script>
+<script src="app-v54.min.js?v=54" defer></script>
 </body>
 </html>
