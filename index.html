@@ -14,7 +14,7 @@
 <meta property="og:locale" content="ar_EG">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="favicon.svg">
-<link rel="stylesheet" href="styles-v32.css?v=32">
+<link rel="stylesheet" href="styles-v33.css?v=33">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script>try{var t=localStorage.getItem('att-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
@@ -43,11 +43,18 @@
   <div class="wrap">
 
     <!-- ============================================ 1. اختيار الاسم -->
+    <button class="corner-admin" type="button" id="corner-admin" aria-label="دخول المسؤول" title="دخول المسؤول">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+    </button>
+
     <section class="screen" id="screen-list">
       <div class="screen-head">
         <h2 class="screen-title">سجّل حضورك</h2>
         <p class="screen-sub">دوس على صورتك، وبعدها اضغط <b>حضور</b> لما توصل و<b>انصراف</b> لما تمشي.</p>
       </div>
+
+      <button class="big big--in join-big" type="button" id="join-big">أول مرة؟ سجّل نفسك</button>
+      <p class="screen-sub tile-hint">مسجل قبل كده؟ دوس على صورتك واكتب رقمك السري.</p>
 
       <div class="tile-grid" id="guard-grid" role="group" aria-label="الحراس"></div>
       <p class="msg" id="list-msg" role="status" aria-live="polite"></p>
@@ -590,6 +597,6 @@
 </noscript>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
-<script src="app-v32.js?v=32" defer></script>
+<script src="app-v33.js?v=33" defer></script>
 </body>
 </html>
