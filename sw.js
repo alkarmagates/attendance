@@ -3,11 +3,11 @@
    Server calls are never cached: they either reach Supabase or they fail. */
 'use strict';
 
-var V = 'att-v59';
+var V = 'att-v60';
 var SHELL = [
   './',
   './index.html',
-  './app-v55.min.js',
+  './app-v56.min.js',
   './styles-v47.min.css',
   './cairo-arabic.woff2',
   './cairo-latin.woff2',
