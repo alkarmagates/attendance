@@ -3,11 +3,11 @@
    Server calls are never cached: they either reach Supabase or they fail. */
 'use strict';
 
-var V = 'att-v65';
+var V = 'att-v67';
 var SHELL = [
   './',
   './index.html',
-  './app-v61.min.js',
+  './app-v62.min.js',
   './styles-v47.min.css',
   './cairo-arabic.woff2',
   './cairo-latin.woff2',
@@ -20,12 +20,21 @@ var SHELL = [
 ];
 
 self.addEventListener('install', function (e) {
+  /* all-or-nothing: a half-downloaded update must never take over the phone.
+     If any shell file fails to download, drop the partial cache and fail the
+     install, so the browser keeps running the version already on the phone. */
   e.waitUntil(
-    caches.open(V).then(function (c) {
+    caches.delete(V).then(function () {
+      return caches.open(V);
+    }).then(function (c) {
       return Promise.all(SHELL.map(function (u) {
-        return c.add(new Request(u, { cache: 'reload' })).catch(function () {});
+        return c.add(new Request(u, { cache: 'reload' }));
       }));
-    }).then(function () { return self.skipWaiting(); })
+    }).then(function () {
+      return self.skipWaiting();
+    }).catch(function (err) {
+      return caches.delete(V).then(function () { throw err; }, function () { throw err; });
+    })
   );
 });
 
